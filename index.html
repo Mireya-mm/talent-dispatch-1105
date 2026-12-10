@@ -152,6 +152,25 @@
   .spin{width:15px;height:15px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:sp .7s linear infinite}
   @keyframes sp{to{transform:rotate(360deg)}}
   .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px}
+  /* 角色首页 */
+  .hero{background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;border-radius:14px;padding:22px 26px;margin-bottom:20px;display:flex;align-items:center;gap:18px}
+  .hero .hero-ico{width:50px;height:50px;border-radius:13px;background:rgba(255,255,255,.13);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0}
+  .hero h2{font-size:19px;margin-bottom:4px}
+  .hero p{color:#b9cde0;font-size:12.5px;max-width:640px}
+  .hero .hero-role{margin-left:auto;font-size:12px;background:rgba(255,255,255,.14);padding:6px 13px;border-radius:20px;white-space:nowrap}
+  .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:14px;margin-bottom:20px}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:17px 18px;box-shadow:var(--shadow)}
+  .stat .st-num{font-size:27px;font-weight:700;color:var(--navy);line-height:1.2}
+  .stat .st-label{font-size:11.5px;color:var(--muted);margin-top:5px}
+  .scope-box{font-size:12.5px;line-height:1.9}
+  .scope-box .allow{color:var(--ok)} .scope-box .deny{color:var(--err)}
+  .quick{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .quick .btn{width:auto}
+  .badge-count{background:var(--accent);color:#fff;font-size:10px;padding:1px 7px;border-radius:10px;margin-left:6px}
+  .act-btns{display:flex;gap:6px;flex-wrap:wrap}
+  .todo-empty{text-align:center;padding:44px 20px;color:#94a3b8}
+  .todo-empty .big{font-size:36px;opacity:.35;margin-bottom:6px}
+  .reasons-mini{color:var(--muted);font-size:11px;line-height:1.6;max-width:340px}
 </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
@@ -235,7 +254,9 @@
   <div class="layout">
     <aside class="sidebar">
       <div class="nav-group-title">工作空间</div>
-      <div class="nav-item active" data-page="check" onclick="switchPage('check')"><span class="ico">◎</span>核对工作台</div>
+      <div class="nav-item active" data-page="home" onclick="switchPage('home')"><span class="ico">⌂</span>我的工作台</div>
+      <div class="nav-item" data-page="check" onclick="switchPage('check')"><span class="ico">◎</span>核对工作台</div>
+      <div class="nav-item" data-page="todo" onclick="switchPage('todo')"><span class="ico">▤</span>待办中心<span id="todo-badge" class="badge-count hidden">0</span></div>
       <div class="nav-item" data-page="kb" onclick="switchPage('kb')"><span class="ico">⌕</span>知识库检索</div>
       <div class="nav-item admin-only hidden" data-page="admin" onclick="switchPage('admin')"><span class="ico">⚙</span>管理</div>
       <div class="sidebar-note">
@@ -244,8 +265,19 @@
     </aside>
 
     <main class="main">
+      <!-- 角色首页：按登录角色差异化渲染 -->
+      <section id="page-home">
+        <div id="home-render"></div>
+      </section>
+
+      <!-- 待办中心：人工队列，按角色看不同待办与动作 -->
+      <section id="page-todo" class="hidden">
+        <div class="page-head"><h2>待办中心</h2><p>核对转人工的工单在此集结。不同角色看到不同范围与动作；所有决策由真人完成、全程留痕，模型零审批权。</p></div>
+        <div class="card"><div class="card-body"><div id="todo-render"><div class="todo-empty"><div class="big">▤</div>加载中…</div></div></div></div>
+      </section>
+
       <!-- 核对工作台 -->
-      <section id="page-check">
+      <section id="page-check" class="hidden">
         <div class="page-head"><h2>核对工作台</h2><p>填入真实单据与口头变更，系统执行范围 / 版本 / 关联 / 证据核对，输出带来源的结论与待签认清单。</p></div>
         <div id="sys-banner" class="banner info hidden"><span class="bi">ⓘ</span><span id="sys-banner-text"></span></div>
         <div class="grid-2">
@@ -365,6 +397,18 @@ async function api(path,opts={}){
 function logoutLocal(){TOKEN='';ME=null;localStorage.removeItem(TOKEN_KEY);document.getElementById('app-view').classList.add('hidden');document.getElementById('login-view').classList.remove('hidden');}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const ROLE_CN={frontline:'一线',business_owner:'业务负责人',quality_review:'质量复核',client_site:'客户现场',admin:'管理员'};
+/* 前端角色能力表：仅用于「显示/隐藏」入口的体验优化，不是权限判定。
+   真正的红线在后端 config.yaml permissions + require() 强校验；前端隐藏挡不住懂接口的人，但后端一定挡得住。 */
+const ROLE_PERMS={
+  frontline:    {submit:true, confirm:false, halt:false, lock:false, manage:false},
+  business_owner:{submit:true, confirm:true,  halt:false, lock:true,  manage:false},
+  quality_review:{submit:false,confirm:false, halt:true,  lock:false, manage:false},
+  client_site:  {submit:false,confirm:false, halt:false, lock:false, manage:false},
+  admin:        {submit:false,confirm:false, halt:true,  lock:true,  manage:true}
+};
+const STATUS_CN={pending:'待处理',confirmed:'已确认',rejected:'退回补证',halted:'已叫停',resumed:'已恢复'};
+const STATUS_PILL={pending:'warn',confirmed:'ok',rejected:'warn',halted:'err',resumed:'mute'};
+const ROLE_ICO={frontline:'◎',business_owner:'✎',quality_review:'◇',client_site:'◉',admin:'⚙'};
 
 /* 口令小眼睛：切换明文/密文，同时更新无障碍标签 */
 function togglePwd(inputId,btnId){
@@ -431,10 +475,20 @@ async function enterWorkspace(){
   document.getElementById('cur-user').textContent=me.username;
   document.getElementById('cur-role').textContent=ROLE_CN[me.role]||me.role;
   document.getElementById('avatar').textContent=(me.username||'U')[0].toUpperCase();
-  if(me.role==='admin') document.querySelector('.admin-only').classList.remove('hidden');
+  applyRoleNav(me.role);  // 按角色显示/隐藏入口（体验层，后端仍强校验）
   await Promise.all([loadStatus(),loadPositions()]);
   if(!ME){return}  // 会话在加载期间失效，已退回登录页，不再继续读角色
-  if(me.role==='admin'){loadUsers();loadPilotCurrent();}
+  renderHome(me);  // 渲染角色差异化首页
+  loadTasks();     // 加载待办并刷新角标
+  if(ROLE_PERMS[me.role]&&ROLE_PERMS[me.role].manage){loadUsers();loadPilotCurrent();}
+}
+
+/* 按角色配置导航可见性：核对入口只对可提交者显示，管理入口只对管理员显示 */
+function applyRoleNav(role){
+  const p=ROLE_PERMS[role]||ROLE_PERMS.client_site;  // 未知角色按最严格（客户只读）处理
+  document.querySelector('.nav-item[data-page="check"]').classList.toggle('hidden',!p.submit);
+  document.querySelector('.nav-item[data-page="admin"]').classList.toggle('hidden',!p.manage);
+  // 待办中心对所有角色可见——内容由后端按角色过滤（一线看自己、客户看已确认、其余看全部）
 }
 
 /* 系统状态 */
@@ -457,7 +511,8 @@ async function loadStatus(){
       bt.innerHTML='当前环境未接入本地模型（'+esc(m.reason)+'）。<b>版本 / 关联 / 范围 / 知识库证据核对仍由规则真实执行</b>；口头变更抽取降级转人工，绝不编造抽取结果。本地按教程启动 Ollama 后此处会变为在线。';
     }
     if(!p.locked){
-      bt.innerHTML+=' 试点清单尚未锁定，核对将整批暂停，请管理员到「管理」页锁定清单。';
+      const who=(ME&&ROLE_PERMS[ME.role]&&ROLE_PERMS[ME.role].lock)?'可在「待办中心」顶部锁定清单':(ROLE_PERMS.business_owner.lock?'请业务负责人或管理员到「待办中心」/「管理」页锁定清单':'请联系业务负责人或管理员锁定清单');
+      bt.innerHTML+=' 试点清单尚未锁定，核对将整批暂停。'+who+'。';
     }
   }catch(e){}
 }
@@ -510,6 +565,13 @@ async function doCheck(){
     if(!r.ok){area.innerHTML='<div class="banner err">'+esc((r.error&&r.error.msg)||'核对失败')+'</div>';toast('核对失败','err');return}
     renderResult(r.data);
     document.getElementById('result-time').textContent='刚刚 · '+new Date().toLocaleTimeString('zh-CN');
+    if(r.data.task_id){
+      const tip=document.createElement('div');
+      tip.className='banner info';tip.style.marginTop='14px';
+      tip.innerHTML='<span class="bi">▤</span><span>已生成待办工单 #'+r.data.task_id+'，转人工事项可在待办中心处理。<button class="btn btn-sm btn-primary" style="margin-left:8px;width:auto" onclick="switchPage(\'todo\')">去待办中心</button></span>';
+      document.getElementById('result-area').appendChild(tip);
+      loadTasks();  // 刷新角标
+    }
   }catch(e){area.innerHTML='<div class="banner err">无法连接服务：'+esc(e.message)+'</div>';toast('连接失败','err')}
   finally{btn.disabled=false;btn.textContent='开始核对'}
 }
@@ -631,12 +693,151 @@ async function loadAudit(){
   body.innerHTML=rows.length?rows.map(a=>'<tr><td class="mono">'+esc(a.ts||'')+'</td><td>'+esc(a.actor||'')+'</td><td>'+esc(a.action||'')+'</td><td>'+esc(a.detail||'')+'</td></tr>').join(''):'<tr><td colspan="4">暂无记录</td></tr>';
 }
 
+/* ============ 角色首页：同一系统，不同角色看到不同的首屏 ============ */
+let TASKS=[];  // 当前角色可见的工单缓存
+const ROLE_HOME={
+  frontline:      {ico:'◎',title:'我的变更工作台',desc:'你提交的每一次岗位条件变更，都能在这里看到它走到哪一步、还差什么证据。',scope:[['可提交变更 / 补证据',1],['查看自己提交的进度',1],['确认版本 / 叫停',0]]},
+  business_owner:{ico:'✎',title:'版本确认工作台',desc:'待你确认的版本与待办集中在这里。版本结论由规则给出，最终签认只能由你完成。',scope:[['提交变更 / 确认版本',1],['锁定试点清单',1],['叫停批次',0]]},
+  quality_review:{ico:'◇',title:'质量复核工作台',desc:'你负责叫停与复核留痕。核对结果只读呈现，确认权与提交权都不在你手里。',scope:[['查看全部待办 / 叫停 / 恢复',1],['记录复核结论',1],['提交变更 / 确认版本',0]]},
+  client_site:    {ico:'◉',title:'结果用途看板',desc:'你只看已确认的结果用途与签认状态，全程只读，不参与任何确认或提交。',scope:[['查看已确认结果',1],['提交 / 确认 / 叫停',0]]},
+  admin:          {ico:'⚙',title:'运营管理工作台',desc:'你管理账号、试点清单与审计。注意：管理员不参与业务版本确认（确认权归业务负责人）。',scope:[['建用户 / 锁清单 / 看审计',1],['叫停整批',1],['业务版本确认',0]]}
+};
+function renderHome(me){
+  const cfg=ROLE_HOME[me.role]||ROLE_HOME.client_site;  // 未知角色按只读看板
+  const mine=TASKS;  // 首页用已加载的待办统计（loadTasks 会再刷新一次角标）
+  const pending=mine.filter(t=>t.status==='pending').length;
+  const confirmed=mine.filter(t=>t.status==='confirmed').length;
+  const halted=mine.filter(t=>t.status==='halted').length;
+  const total=mine.length;
+  const scopeHtml=cfg.scope.map(([txt,allow])=>'<div class="'+(allow?'allow':'deny')+'">'+(allow?'✓ ':'✕ ')+esc(txt)+'</div>').join('');
+  let stats='';
+  if(me.role==='frontline'){
+    stats=statCard(total,'我提交的工单')+statCard(pending,'待补证 / 待处理')+statCard(confirmed,'已确认');
+  }else if(me.role==='business_owner'){
+    stats=statCard(pending,'待我确认版本')+statCard(confirmed,'我已确认')+statCard(halted,'已叫停(待关注)');
+  }else if(me.role==='quality_review'){
+    stats=statCard(total,'待复核工单')+statCard(pending,'待处理')+statCard(halted,'我已叫停');
+  }else if(me.role==='client_site'){
+    stats=statCard(confirmed,'已确认结果')+statCard(total,'可见结果总数');
+  }else{
+    stats=statCard(total,'全部工单')+statCard(pending,'待处理')+statCard(halted,'已叫停');
+  }
+  const perms=ROLE_PERMS[me.role]||ROLE_PERMS.client_site;
+  let quick='<button class="btn btn-ghost btn-sm" onclick="switchPage(\'kb\')">⌕ 知识库检索</button>';
+  if(perms.submit)quick='<button class="btn btn-primary btn-sm" onclick="switchPage(\'check\')">◎ 去核对</button>'+quick;
+  quick='<button class="btn btn-ghost btn-sm" onclick="switchPage(\'todo\')">▤ 待办中心</button>'+quick;
+  if(perms.manage)quick+='<button class="btn btn-ghost btn-sm" onclick="switchPage(\'admin\')">⚙ 管理</button>';
+  let pilotBox='';
+  if(perms.lock){
+    pilotBox='<div class="card" style="margin-top:20px"><div class="card-head">试点清单锁定</div><div class="card-body">'
+      +'<p style="font-size:12px;color:var(--muted);margin-bottom:10px">清单为空则整批暂停。锁定后仅清单内岗位可核对。</p>'
+      +'<div class="inline-form"><div class="field"><label>岗位代号（英文逗号分隔）</label><input id="home-pilot-positions" placeholder="POS-A,POS-B"></div>'
+      +'<button class="btn btn-primary" style="width:auto" onclick="lockPilotHome()">锁定</button></div>'
+      +'<div id="home-pilot-current" style="margin-top:10px;font-size:12px;color:#475569"></div></div></div>';
+  }
+  document.getElementById('home-render').innerHTML=
+    '<div class="hero"><div class="hero-ico">'+cfg.ico+'</div><div><h2>'+esc(cfg.title)+'</h2><p>'+esc(cfg.desc)+'</p></div>'
+    +'<div class="hero-role">'+esc(ROLE_CN[me.role]||me.role)+' · '+esc(me.username)+'</div></div>'
+    +'<div class="stat-grid">'+stats+'</div>'
+    +'<div class="grid-2"><div class="card"><div class="card-head">我的权限（业务红线）</div><div class="card-body"><div class="scope-box">'+scopeHtml
+    +'</div><div class="quick">'+quick+'</div></div></div>'
+    +'<div class="card"><div class="card-head">系统边界</div><div class="card-body"><div class="scope-box" style="color:var(--muted)">'
+    +'<div>版本结论由确定性规则给出，模型不参与判定。</div>'
+    +'<div>模型只抽口头变更草稿，过 schema 才采信。</div>'
+    +'<div>任何未确认项一律转人工，不写回、不派活。</div>'
+    +'<div style="margin-top:8px;color:var(--ink)">当前角色：<b>'+esc(ROLE_CN[me.role]||me.role)+'</b></div>'
+    +'</div></div></div></div>'+pilotBox;
+  if(perms.lock)loadPilotHome();  // 有锁清单权限的角色加载当前清单
+}
+function statCard(num,label){
+  return '<div class="stat"><div class="st-num">'+num+'</div><div class="st-label">'+esc(label)+'</div></div>';
+}
+
+/* ============ 待办中心：人工队列 ============ */
+async function loadTasks(){
+  if(!ME)return;
+  try{
+    const r=await api('/v1/tasks');
+    if(!r.ok){renderTasksError((r.error&&r.error.msg)||'加载失败');return}
+    TASKS=r.data||[];
+    renderTasks(TASKS);
+    updateTodoBadge(TASKS.filter(t=>t.status==='pending').length);
+    if(ME&&document.getElementById('page-home').classList.contains('hidden')===false)renderHome(ME);
+  }catch(e){renderTasksError('无法连接服务：'+e.message)}
+}
+function renderTasksError(msg){
+  document.getElementById('todo-render').innerHTML='<div class="banner err">'+esc(msg)+'</div>';
+}
+function updateTodoBadge(n){
+  const b=document.getElementById('todo-badge');
+  b.textContent=n; b.classList.toggle('hidden',n<=0);
+}
+function renderTasks(tasks){
+  const box=document.getElementById('todo-render');
+  if(!tasks.length){box.innerHTML='<div class="todo-empty"><div class="big">▤</div>当前角色暂无待办</div>';return}
+  const perms=ROLE_PERMS[ME.role]||ROLE_PERMS.client_site;  // 仅前端控制按钮显示
+  const rows=tasks.map(t=>{
+    const acts=[];
+    // 确认/退回：仅业务负责人按钮（后端 confirm_version 强校验）
+    if(perms.confirm&&t.status!=='halted'){
+      acts.push('<button class="btn btn-sm btn-primary" onclick="actTask('+t.id+',\'confirm\')">确认版本</button>');
+      acts.push('<button class="btn btn-sm btn-ghost" onclick="actTask('+t.id+',\'reject\')">退回补证</button>');
+    }
+    // 叫停/恢复：质量复核与管理员按钮（后端 halt 强校验）
+    if(perms.halt){
+      if(t.status==='halted')acts.push('<button class="btn btn-sm btn-ghost" onclick="actTask('+t.id+',\'resume\')">恢复</button>');
+      else acts.push('<button class="btn btn-sm btn-danger-ghost" onclick="actTask('+t.id+',\'halt\')">叫停</button>');
+    }
+    const reasons=(t.reasons||[]).slice(0,2).map(r=>esc(typeof r==='string'?r:(r.msg||''))).join('；');
+    const decided=t.decided_by?('<div style="font-size:11px;color:var(--muted);margin-top:4px">'+esc(STATUS_CN[t.status]||t.status)+' 由 '+esc(t.decided_by)+(t.decided_at?' · '+esc(t.decided_at):'')+(t.decision_note?' · '+esc(t.decision_note):'')+'</div>'):'';
+    return '<tr><td class="mono">#'+t.id+'</td><td>'+esc(t.batch_id)+'<div style="font-size:11px;color:var(--muted)">'+esc(t.position_code)+'</div></td>'
+      +'<td>'+esc(t.actor)+'</td>'
+      +'<td><span class="pill '+(STATUS_PILL[t.status]||'mute')+'">'+(STATUS_CN[t.status]||esc(t.status))+'</span>'+decided+'</td>'
+      +'<td><div class="reasons-mini">'+(reasons||'—')+'</div></td>'
+      +'<td><div class="act-btns">'+(acts.length?acts.join(''):'<span style="font-size:11px;color:#94a3b8">只读</span>')+'</div></td></tr>';
+  }).join('');
+  box.innerHTML='<table><thead><tr><th>工单</th><th>批次 / 岗位</th><th>提交人</th><th>状态</th><th>转人工原因</th><th>动作</th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+async function actTask(id,action){
+  const label={confirm:'确认版本',reject:'退回补证',halt:'叫停',resume:'恢复'}[action]||action;
+  const note=prompt(label+' — 请填写决策理由（将写入审计）：','')||'';
+  const r=await api('/v1/tasks/'+id+'/'+action,{method:'POST',body:JSON.stringify({note})});
+  if(!r.ok){toast((r.error&&r.error.msg)||'操作失败','err');return}
+  toast(label+'成功');
+  loadTasks();  // 刷新列表、角标与首页统计
+}
+
+/* 首页锁定试点清单（业务负责人 / 管理员） */
+async function loadPilotHome(){
+  const r=await api('/v1/system/status');
+  if(!r.ok)return;
+  const p=r.data.pilot;
+  const cur=document.getElementById('home-pilot-current');
+  if(!cur)return;
+  cur.innerHTML='当前：<b>'+(p.locked?p.positions.map(esc).join('、'):'未锁定（整批暂停）')+'</b> · 批次 '+esc(p.batch_id);
+  const inp=document.getElementById('home-pilot-positions');
+  if(inp&&!inp.value)inp.value=p.locked?p.positions.join(','):'POS-A,POS-B';
+}
+async function lockPilotHome(){
+  const raw=document.getElementById('home-pilot-positions').value.trim();
+  const positions=raw.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+  if(!positions.length){toast('请输入至少一个岗位','err');return}
+  const r=await api('/v1/admin/pilot/lock',{method:'POST',body:JSON.stringify({positions})});
+  if(!r.ok){toast((r.error&&r.error.msg)||'锁定失败','err');return}
+  toast('试点清单已锁定');loadPilotHome();loadStatus();
+}
+
 /* 导航 */
 function switchPage(page){
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));
-  ['check','kb','admin'].forEach(p=>document.getElementById('page-'+p).classList.toggle('hidden',p!==page));
+  ['home','check','todo','kb','admin'].forEach(p=>{
+    const el=document.getElementById('page-'+p);
+    if(el)el.classList.toggle('hidden',p!==page);
+  });
   if(page==='admin'){loadUsers();loadPilotCurrent();loadAudit();}
   if(page==='check'){loadStatus();loadPositions();}
+  if(page==='todo'){loadTasks();}
+  if(page==='home'&&ME){renderHome(ME);loadTasks();}
 }
 
 /* 回车登录 */
