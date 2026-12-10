@@ -42,6 +42,7 @@ permissions:                                  # 权限矩阵：角色 -> 允许�
     submit_change: true                       # 可提交变更
     confirm_version: true                     # 可确认版本
     halt: false                               # 不能叫停
+    lock_pilot: true                          # 可锁定试点清单（f02 归业务负责人；管理员仍保留）
   quality_review:                             # 质量复核
     read: true                                # 只读并看复核记录
     submit_change: false                      # 不提交变更
@@ -78,6 +79,9 @@ knowledge:                                    # 知识库（SQLite，只读运�
   search_top_k: 3                             # RAG 检索返回条数
   min_bigram_overlap: 0.12                    # bigram 重合度阈值，低于视为不相关（fail-closed）
   seed_notice: "合成演练样本，非真实业务，不作基线"  # 数据声明，随检索结果返回
+
+workflow:                                     # 人工工单库：只记系统自身工作流状态，不写回业务单据
+  db_path: "data/workflow.db"                 # 待办工单数据库，独立于知识库与鉴权库
 
 auth:                                         # 登录鉴权（标准库 hashlib/hmac，无第三方依赖）
   db_path: "data/auth.db"                     # 用户与审计数据库，独立于知识库

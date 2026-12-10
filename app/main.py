@@ -8,10 +8,12 @@ from fastapi.responses import HTMLResponse  # 首页 HTML 响应
 from app.core.config import ROOT  # 仓库根，用于定位首页文件
 from app.api.routes import router as api_router  # 导入路由
 from app.api.auth_routes import router as auth_router  # 鉴权/管理路由
+from app.api.workflow_routes import router as workflow_router  # 人工工作流路由（待办/确认/叫停）
 from app.core.config import get  # 读取配置
 from app.core.response import fail_response  # 统一失败响应
 from app.auth.deps import AuthError  # 鉴权异常类型
 from app.auth.auth_store import ensure_demo_accounts  # 账号库初始化（幂等，含五角色演示账号）
+from app.workflow.task_store import init_task_db  # 工单库初始化（幂等）
 
 
 @asynccontextmanager  # 生命周期上下文
@@ -26,6 +28,7 @@ async def lifespan(app: FastAPI):  # 应用生命周期
     # 启动时幂等建库并创建引导管理员 + 五角色演示账号，保证线上一定能登录、能体验各角色；
     # 已存在的账号不动，不覆盖用户注册的数据。
     ensure_demo_accounts()  # 幂等初始化：建表 + 引导管理员 + 演示账号
+    init_task_db()  # 幂等初始化人工工单库（待办/确认/叫停的工作流状态）
     yield  # 交还控制权给应用运行期
 
 
@@ -37,6 +40,7 @@ app = FastAPI(  # 创建应用实例
 
 app.include_router(api_router)  # 挂载接口路由
 app.include_router(auth_router)  # 挂载鉴权/管理路由
+app.include_router(workflow_router)  # 挂载人工工作流路由
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)  # 首页：交互演示

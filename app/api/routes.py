@@ -13,6 +13,7 @@ from app.auth.auth_store import audit  # 审计留痕
 from app.llm.ollama_client import probe_model  # 模型在线探测
 from app.knowledge import store as kb  # 知识库只读统计
 from app.knowledge.graph import get_position_facts  # 岗位事实（只读）
+from app.workflow import task_store  # 人工工单存储（转人工落待办）
 
 router = APIRouter()  # 创建路由器实例
 
@@ -145,4 +146,19 @@ def check(req: CheckRequest, user: dict = Depends(require("read"))):
         req.link_key,  # 关联编号
     )
     audit(user["username"], "check", f"核对批次 {req.batch_id} 岗位 {req.position_code}")  # 记审计
+    # 人工确认注释：只要闸门判定需人工（本演练几乎总是需人工——正式签认归人），
+    # 就落一条待办工单，让「转人工」有处可去。落的是系统自身工作流状态，
+    # 不写回业务单据、不给真人发安排；同批次+岗位重复核对会刷新同一工单而非堆单。
+    hr = result.get("human_review") or {}  # 人工判定
+    if hr.get("required"):  # 需转人工
+        t = task_store.upsert_task(  # 落/刷新待办工单
+            req.batch_id,  # 批次
+            req.position_code,  # 岗位
+            user["username"],  # 提交人（角色来自 token，不自报）
+            hr.get("reasons") or [],  # 转人工原因
+            result.get("evidence_ids") or [],  # 证据编号
+            result.get("version_check") or {},  # 版本规则结论
+            (result.get("scope") or {}).get("reason", ""),  # 范围说明
+        )  # 落单结束
+        result["task_id"] = t["id"]  # 回传工单号，供前端跳待办页定位
     return ok(result)  # 返回统一成功结构（含 human_review，不替人确认）
