@@ -28,16 +28,27 @@ class AuthError(Exception):
         super().__init__(msg)  # 初始化父类
 
 
-def current_user(authorization: str = Header(default="")):
+def current_user(
+    authorization: str = Header(default=""),
+    x_dispatch_token: str = Header(default=""),
+):
     """解析当前用户（依赖函数）。
 
-    入参：authorization(str) Authorization 头，形如 "Bearer xxx"。
+    入参：authorization(str) Authorization 头，形如 "Bearer xxx"；
+         x_dispatch_token(str) 自定义头 X-Dispatch-Token，直接放 token。
     出参：dict，{"username":str,"role":str}。
     失败行为：token 缺失/无效/用户被停用一律抛 AuthError，不给可用身份。
+    安全审查注释：部署网关会覆盖 Authorization 头塞进平台自己的 JWT，
+    导致本应用的 token 永远验签失败。因此优先读自定义头 X-Dispatch-Token
+    （网关不碰），再回退读 Authorization（本地直连用），兼容两种运行环境。
     """
-    if not authorization.startswith("Bearer "):  # 无 Bearer 头
+    token = ""  # 待校验 token
+    if x_dispatch_token:  # 优先用自定义头，避开网关对 Authorization 的改写
+        token = x_dispatch_token.strip()  # 取自定义头
+    elif authorization.startswith("Bearer "):  # 兼容本地直连的 Bearer 头
+        token = authorization.split(" ", 1)[1].strip()  # 取 Bearer 后的 token
+    if not token:  # 两种头都没有
         raise AuthError("FORBIDDEN", "缺少 token，请先登录")  # 拒绝
-    token = authorization.split(" ", 1)[1].strip()  # 取 token
     d = decode_token(token)  # 校验 token
     if not d["ok"]:  # token 无效
         raise AuthError("FORBIDDEN", d["reason"])  # 拒绝
