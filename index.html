@@ -343,7 +343,8 @@ function toast(msg,type='ok'){
 }
 async function api(path,opts={}){
   const headers={'Content-Type':'application/json'};
-  if(TOKEN) headers['Authorization']='Bearer '+TOKEN;
+  // 网关会覆盖 Authorization 头，改用自定义头传自建 token，避免被平台 JWT 顶替。
+  if(TOKEN){headers['X-Dispatch-Token']=TOKEN;headers['Authorization']='Bearer '+TOKEN;}
   const r=await fetch(path,{...opts,headers:{...headers,...(opts.headers||{})}});
   let body; try{body=await r.json()}catch(e){throw new Error('响应解析失败')}
   if(r.status===401||r.status===403){ if(body&&body.error&&/token|登录/i.test(body.error.msg||'')){ logoutLocal(); } }
