@@ -80,6 +80,42 @@ knowledge:                                    # 知识库（SQLite，只读运�
   min_bigram_overlap: 0.12                    # bigram 重合度阈值，低于视为不相关（fail-closed）
   seed_notice: "合成演练样本，非真实业务，不作基线"  # 数据声明，随检索结果返回
 
+# 知识图谱角色视图：同一份只读图谱，按角色切不同节点子集、高亮不同重点。
+# include=该角色可见的节点类型；highlight=重点节点类型；title/note=首屏说明。
+# 客户现场只看最终条件（岗位/技能/规则单），不含口头变更证据草稿与未确认项。
+graph_views:
+  frontline:                                  # 一线：看变更链，重点是关联编号
+    label: "一线"
+    title: "变更链视图"
+    note: "看岗位硬条件如何经关联编号串起需求单、交接单、规则单——电话改了没回写，就在这里露出来。"
+    include: [position, skill, link, document]
+    highlight: link
+  business_owner:                             # 业务负责人：看版本链，重点是单据节点
+    label: "业务负责人"
+    title: "版本确认视图"
+    note: "看三张单据的版本基准链，重点核对需求单与交接单的版本是否一致；版本结论仍由确定性规则给出。"
+    include: [position, document, link]
+    highlight: document
+  quality_review:                             # 质量复核：看证据链，重点是未确认证据
+    label: "质量复核"
+    title: "证据链视图"
+    note: "看每条结论挂在哪个来源上，并高亮含未确认字样的口头变更证据，作为叫停依据。"
+    include: [position, document, evidence]
+    highlight: evidence
+  client_site:                                # 客户现场：只看最终条件，只读无草稿
+    label: "客户现场"
+    title: "结果用途视图（只读）"
+    note: "仅展示岗位最终硬条件与规则基准，不含口头变更草稿与未确认项；结果用途以已确认为准。"
+    include: [position, skill, document]
+    document_allow: [RULE]                    # 只看规则基准单，不暴露需求/交接草稿
+    highlight: position
+  admin:                                      # 管理员：全量图谱，运营视角
+    label: "管理员"
+    title: "全局图谱"
+    note: "查看全量节点、关联边与来源定位，用于运营核对；业务确认与叫停仍归各自角色。"
+    include: [position, skill, link, document, evidence]
+    highlight: link
+
 workflow:                                     # 人工工单库：只记系统自身工作流状态，不写回业务单据
   db_path: "data/workflow.db"                 # 待办工单数据库，独立于知识库与鉴权库
 

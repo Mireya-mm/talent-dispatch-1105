@@ -171,6 +171,26 @@
   .todo-empty{text-align:center;padding:44px 20px;color:#94a3b8}
   .todo-empty .big{font-size:36px;opacity:.35;margin-bottom:6px}
   .reasons-mini{color:var(--muted);font-size:11px;line-height:1.6;max-width:340px}
+  /* 知识图谱 */
+  .graph-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .graph-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+  .graph-legend span{display:inline-flex;align-items:center;gap:5px}
+  .graph-legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+  .graph-wrap{display:grid;grid-template-columns:1fr 268px;gap:16px}
+  .graph-canvas{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);position:relative;min-height:520px;overflow:hidden}
+  .graph-canvas svg{width:100%;height:100%;display:block}
+  .gnode{cursor:pointer}
+  .gnode rect{transition:.15s}
+  .gnode:hover rect{stroke-width:2.5}
+  .g-detail{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px;min-height:520px}
+  .g-detail h3{font-size:14px;margin-bottom:4px}
+  .g-detail .g-type{font-size:11px;color:var(--muted);margin-bottom:14px}
+  .g-detail .g-kv{font-size:12px;line-height:1.8;margin-bottom:12px}
+  .g-detail .g-kv b{color:var(--muted);font-weight:600;display:block;font-size:11px}
+  .g-detail .g-src{font-size:11.5px;color:var(--accent);word-break:break-all}
+  .g-detail .g-empty{color:#94a3b8;text-align:center;padding:60px 10px;font-size:12.5px}
+  .g-flag{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:10px;margin-top:8px;background:var(--warnbg);color:var(--warn)}
+  @media(max-width:900px){.graph-wrap{grid-template-columns:1fr}.graph-detail{min-height:auto}}
 </style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
@@ -258,6 +278,7 @@
       <div class="nav-item" data-page="check" onclick="switchPage('check')"><span class="ico">◎</span>核对工作台</div>
       <div class="nav-item" data-page="todo" onclick="switchPage('todo')"><span class="ico">▤</span>待办中心<span id="todo-badge" class="badge-count hidden">0</span></div>
       <div class="nav-item" data-page="kb" onclick="switchPage('kb')"><span class="ico">⌕</span>知识库检索</div>
+      <div class="nav-item" data-page="graph" onclick="switchPage('graph')"><span class="ico">◈</span>知识图谱</div>
       <div class="nav-item admin-only hidden" data-page="admin" onclick="switchPage('admin')"><span class="ico">⚙</span>管理</div>
       <div class="sidebar-note">
         <b>系统边界</b><br>版本结论由确定性规则给出；模型只抽口头变更草稿，输出过 schema 才采信。任何未确认项一律转人工，不写回、不自动派活。
@@ -324,6 +345,29 @@
             <div id="kb-notice" class="banner info hidden"><span class="bi">ⓘ</span><span id="kb-notice-text"></span></div>
             <div id="kb-results"><div class="result-empty"><div class="big">⌕</div>输入关键词检索知识库</div></div>
           </div>
+        </div>
+      </section>
+
+      <!-- 知识图谱 -->
+      <section id="page-graph" class="hidden">
+        <div class="page-head"><h2>知识图谱</h2><p>同一份只读图谱，按你的角色显示相关的那一片并标出重点。节点可点击看来源，不写回、不改事实。</p></div>
+        <div class="banner info" id="graph-notice"><span class="bi">ⓘ</span><span id="graph-notice-text"></span></div>
+        <div class="hero" style="margin-top:16px">
+          <div class="hero-ico">◈</div>
+          <div><h2 id="graph-title">知识图谱</h2><p id="graph-note"></p></div>
+          <div class="hero-role" id="graph-role"></div>
+        </div>
+        <div class="graph-toolbar">
+          <div class="stat-grid" style="display:flex;gap:12px;margin:0">
+            <div class="stat" style="padding:10px 16px"><div class="st-num" id="graph-stat-nodes" style="font-size:20px">0</div><div class="st-label">可见节点</div></div>
+            <div class="stat" style="padding:10px 16px"><div class="st-num" id="graph-stat-edges" style="font-size:20px">0</div><div class="st-label">关联边</div></div>
+            <div class="stat" style="padding:10px 16px"><div class="st-num" id="graph-stat-unconfirmed" style="font-size:20px">0</div><div class="st-label">未确认证据</div></div>
+          </div>
+        </div>
+        <div class="graph-legend" id="graph-legend" style="margin-bottom:14px"></div>
+        <div class="graph-wrap">
+          <div class="graph-canvas"><svg id="graph-svg" viewBox="0 0 900 560" preserveAspectRatio="xMidYMid meet"></svg></div>
+          <div class="g-detail" id="graph-detail"><div class="g-empty">点一个节点<br>看它的类型、来源和说明</div></div>
         </div>
       </section>
 
@@ -828,15 +872,101 @@ async function lockPilotHome(){
 }
 
 /* 导航 */
+/* ===== 知识图谱（按角色视图，数据来自只读图谱） ===== */
+const G_COLOR={position:'#2f6fab',skill:'#0f9b8e',link:'#b45309',document:'#6d4bb5',evidence:'#b91c1c'};
+let GRAPH=null;
+const G_TYPE_ORDER=['position','link','document','skill','evidence'];
+async function loadGraph(){
+  const r=await api('/v1/graph');
+  if(!r.ok){document.getElementById('graph-detail').innerHTML='<div class="g-empty">图谱加载失败<br>'+esc((r.error&&r.error.msg)||'')+'</div>';return;}
+  GRAPH=r.data;
+  document.getElementById('graph-title').textContent=GRAPH.title||'知识图谱';
+  document.getElementById('graph-note').textContent=GRAPH.note||'';
+  document.getElementById('graph-role').textContent=(GRAPH.label||'')+' · 角色视图';
+  document.getElementById('graph-stat-nodes').textContent=GRAPH.stats.nodes;
+  document.getElementById('graph-stat-edges').textContent=GRAPH.stats.edges;
+  document.getElementById('graph-stat-unconfirmed').textContent=GRAPH.stats.unconfirmed;
+  document.getElementById('graph-notice-text').textContent=GRAPH.notice||'';
+  // 图例：只显示实际出现的类型
+  const present=G_TYPE_ORDER.filter(t=>GRAPH.nodes.some(n=>n.type===t));
+  document.getElementById('graph-legend').innerHTML=present.map(t=>
+    '<span><i style="background:'+G_COLOR[t]+'"></i>'+esc(GRAPH.nodes.find(n=>n.type===t).type_cn)+'</span>'
+  ).join('')+'<span style="color:var(--muted)">· 加粗描边＝本角色重点</span>';
+  drawGraph();
+}
+function drawGraph(){
+  if(!GRAPH)return;
+  const svg=document.getElementById('graph-svg');
+  const W=900,H=560,pad=34;
+  const groups={};
+  G_TYPE_ORDER.forEach(t=>groups[t]=GRAPH.nodes.filter(n=>n.type===t));
+  const cols=presentCols(groups);
+  const colW=(W-pad*2)/Math.max(cols.length,1);
+  const pos={};
+  cols.forEach((t,ci)=>{
+    const list=groups[t],cx=pad+colW*ci+colW/2;
+    const gap=Math.min(84,(H-pad*2)/Math.max(list.length,1));
+    list.forEach((n,i)=>{
+      const cy=list.length===1?H/2:pad+gap*(i+0.5);
+      pos[n.id]={x:cx,y:cy,t:t};
+    });
+  });
+  const NW=118,NH=40;
+  let s='<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10" fill="#b6c2d0"/></marker></defs>';
+  // 先画边
+  GRAPH.edges.forEach(e=>{
+    const a=pos[e.from],b=pos[e.to];
+    if(!a||!b)return;
+    const x1=a.x+(b.x>a.x?NW/2:-NW/2),x2=b.x+(b.x>a.x?-NW/2:NW/2);
+    s+='<line x1="'+x1+'" y1="'+a.y+'" x2="'+x2+'" y2="'+b.y+'" stroke="#b6c2d0" stroke-width="1.2" marker-end="url(#ga)" opacity="0.75"/>';
+  });
+  // 列标题
+  cols.forEach((t,ci)=>{
+    const cx=pad+colW*ci+colW/2;
+    const cn=(GRAPH.nodes.find(n=>n.type===t)||{}).type_cn||t;
+    s+='<text x="'+cx+'" y="20" text-anchor="middle" font-size="12" font-weight="600" fill="#64748b">'+esc(cn)+'</text>';
+  });
+  // 再画节点
+  GRAPH.nodes.forEach(n=>{
+    const p=pos[n.id];if(!p)return;
+    const c=G_COLOR[n.type]||'#64748b';
+    const hl=n.highlight;
+    s+='<g class="gnode" onclick="showGNode(\''+esc(n.id)+'\')">';
+    s+='<rect x="'+(p.x-NW/2)+'" y="'+(p.y-NH/2)+'" width="'+NW+'" height="'+NH+'" rx="9" fill="#fff" stroke="'+c+'" stroke-width="'+(hl?3:1.4)+'"/>';
+    const label=n.label.length>13?n.label.slice(0,12)+'…':n.label;
+    s+='<text x="'+p.x+'" y="'+(p.y+4)+'" text-anchor="middle" font-size="11.5" font-weight="'+(hl?'700':'500')+'" fill="'+c+'">'+esc(label)+'</text>';
+    if(n.draft)s+='<circle cx="'+(p.x+NW/2-6)+'" cy="'+(p.y-NH/2+6)+'" r="4" fill="#b45309"/>';
+    s+='</g>';
+  });
+  svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  svg.innerHTML=s;
+  document.getElementById('graph-detail').innerHTML='<div class="g-empty">点一个节点<br>看它的类型、来源和说明</div>';
+}
+function presentCols(groups){return G_TYPE_ORDER.filter(t=>groups[t].length>0);}
+function showGNode(id){
+  const n=(GRAPH.nodes||[]).find(x=>x.id===id);if(!n)return;
+  let detail=n.detail||'';
+  if(n.type==='position'&&detail.startsWith('{')){
+    try{const a=JSON.parse(detail);detail='硬条件：'+(a.hard_conditions||[]).join('、')+'<br>规则版本：'+(a.rule_version||'—')+'<br>关联编号：'+(a.link_key||'—');}
+    catch(e){detail=esc(detail);}
+  }else{detail=esc(detail);}
+  const flag=n.draft?'<span class="g-flag">未确认草稿 · 转人工</span>':(n.highlight?'<span class="g-flag" style="background:#eef2f6;color:var(--accent)">本角色重点</span>':'');
+  document.getElementById('graph-detail').innerHTML=
+    '<h3>'+esc(n.label)+'</h3><div class="g-type">'+esc(n.type_cn||n.type)+'</div>'+
+    '<div class="g-kv"><b>说明</b>'+detail+'</div>'+
+    '<div class="g-kv"><b>来源位置</b><span class="g-src">'+esc(n.source||'—')+'</span></div>'+
+    flag;
+}
 function switchPage(page){
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.page===page));
-  ['home','check','todo','kb','admin'].forEach(p=>{
+  ['home','check','todo','kb','graph','admin'].forEach(p=>{
     const el=document.getElementById('page-'+p);
     if(el)el.classList.toggle('hidden',p!==page);
   });
   if(page==='admin'){loadUsers();loadPilotCurrent();loadAudit();}
   if(page==='check'){loadStatus();loadPositions();}
   if(page==='todo'){loadTasks();}
+  if(page==='graph'){loadGraph();}
   if(page==='home'&&ME){renderHome(ME);loadTasks();}
 }
 

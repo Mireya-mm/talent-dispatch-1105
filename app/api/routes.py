@@ -13,6 +13,7 @@ from app.auth.auth_store import audit  # 审计留痕
 from app.llm.ollama_client import probe_model  # 模型在线探测
 from app.knowledge import store as kb  # 知识库只读统计
 from app.knowledge.graph import get_position_facts  # 岗位事实（只读）
+from app.knowledge.graph_view import build_role_graph  # 知识图谱角色视图（只读）
 from app.workflow import task_store  # 人工工单存储（转人工落待办）
 
 router = APIRouter()  # 创建路由器实例
@@ -104,6 +105,17 @@ def positions(user: dict = Depends(require("read"))):
         if f:  # 命中
             items.append({"position_code": pid, **f})  # 加入列表
     return ok(items)  # 返回真实岗位列表
+
+
+@router.get("/v1/graph")  # 按角色的知识图谱视图
+def graph(user: dict = Depends(require("read"))):
+    """返回当前角色可见的知识图谱：同一份只读图谱，按角色切节点子集并高亮重点。
+
+    入参：user(dict) 当前登录用户（需 read 权限）。
+    出参：统一结构，data 含 title/note/notice/highlight/nodes/edges/stats。
+    失败行为：未知角色降级为只读最小视图；客户现场剔除草稿证据，不暴露未确认内容。
+    """
+    return ok(build_role_graph(user["role"]))  # 按角色构建只读图谱
 
 
 @router.get("/harness/regression")  # 回归评测端点
