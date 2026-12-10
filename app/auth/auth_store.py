@@ -201,11 +201,15 @@ def ensure_demo_accounts():
     r = init_auth_db()  # 幂等建表 + 引导管理员
     created = []  # 本次新建账号列表
     # 五个角色各一个演示账号，口令统一取配置，便于课堂体验不同角色权限差异。
-    demo = [  # 角色 -> 演示账号
-        ("frontline", "demo_frontline", "一线演示"),  # 一线：只读+提交变更
-        ("business_owner", "demo_business", "业务负责人演示"),  # 可确认版本
-        ("quality_review", "demo_quality", "质量复核演示"),  # 可叫停
-        ("client_site", "demo_client", "客户现场演示"),  # 只看结果用途
+    demo = [  # 角色 -> 演示账号（每个角色两个别名：短名 + demo_ 前缀）
+        ("frontline", "frontline", "一线演示"),  # 一线：只读+提交变更（提示里的短名）
+        ("frontline", "demo_frontline", "一线演示"),  # 兼容旧别名
+        ("business_owner", "business", "业务负责人演示"),  # 可确认版本（提示里的短名）
+        ("business_owner", "demo_business", "业务负责人演示"),  # 兼容旧别名
+        ("quality_review", "quality", "质量复核演示"),  # 可叫停（提示里的短名）
+        ("quality_review", "demo_quality", "质量复核演示"),  # 兼容旧别名
+        ("client_site", "client", "客户现场演示"),  # 只看结果用途（提示里的短名）
+        ("client_site", "demo_client", "客户现场演示"),  # 兼容旧别名
     ]  # 演示账号结束；admin 已由 init_auth_db 创建
     hp0 = hash_password(get("auth", "bootstrap_password", "ChangeMe@1105"))  # 统一口令哈希
     conn = _connect()  # 连接
