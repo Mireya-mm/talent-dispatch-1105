@@ -37,6 +37,12 @@
   .field label{display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:7px}
   .field input,.field textarea,.field select{width:100%;border:1px solid var(--line);border-radius:9px;padding:11px 13px;background:#fff;color:var(--ink);outline:none;transition:.15s}
   .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(47,111,171,.12)}
+  /* 口令框 + 小眼睛：输入框右侧留空给切换按钮，按钮绝对定位不占位 */
+  .pwd-wrap{position:relative}
+  .pwd-wrap input{padding-right:46px}
+  .eye-btn{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:none;background:transparent;cursor:pointer;color:#64748b;font-size:17px;line-height:1;padding:5px 7px;border-radius:6px;user-select:none}
+  .eye-btn:hover{background:#eef2f6;color:var(--navy)}
+  .eye-btn:focus{outline:2px solid var(--accent);outline-offset:1px}
   .btn{border:none;border-radius:9px;padding:11px 18px;font-weight:600;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;justify-content:center;gap:7px}
   .btn-primary{background:var(--accent);color:#fff;width:100%;padding:13px;font-size:15px}
   .btn-primary:hover{background:var(--accent2)}
@@ -174,14 +180,17 @@
       </div>
       <div class="field">
         <label>口令</label>
-        <input id="login-pass" type="password" autocomplete="current-password" placeholder="请输入口令">
+        <div class="pwd-wrap">
+          <input id="login-pass" type="password" autocomplete="current-password" placeholder="请输入口令">
+          <button type="button" class="eye-btn" id="login-eye" aria-label="显示口令" title="显示/隐藏口令" onclick="togglePwd('login-pass','login-eye')">👁</button>
+        </div>
       </div>
       <button class="btn btn-primary" id="login-btn" onclick="doLogin()">登 录</button>
       <div class="login-err" id="login-err"></div>
       <div class="login-switch">还没有账号？<a href="javascript:void(0)" onclick="showAuth('register')">立即注册（一线角色）</a></div>
       <div class="login-hint">
         <b>演练账号（口令均为 ChangeMe@1105）</b><br>
-        管理员 <span class="mono">admin</span> · 一线 <span class="mono">frontline</span> · 业务负责人 <span class="mono">business</span> · 质量复核 <span class="mono">quality</span> · 客户现场 <span class="mono">client</span><br>
+        管理员 <span class="mono">admin</span> · 一线 <span class="mono">frontline</span> · 业务负责人 <span class="mono">business</span> · 质量复核 <span class="mono">quality</span> · 客户现场 <span class="mono">client</span>（也可用 demo_ 前缀同名账号）<br>
         也可自助注册一线账号；高权限角色由管理员在「管理」中创建。<br>
         账号与数据均为合成演练样本，不作真实业务基线。
       </div>
@@ -195,7 +204,10 @@
       </div>
       <div class="field">
         <label>口令</label>
-        <input id="reg-pass" type="password" autocomplete="new-password" placeholder="请输入口令（1-128字）">
+        <div class="pwd-wrap">
+          <input id="reg-pass" type="password" autocomplete="new-password" placeholder="请输入口令（1-128字）">
+          <button type="button" class="eye-btn" id="reg-eye" aria-label="显示口令" title="显示/隐藏口令" onclick="togglePwd('reg-pass','reg-eye')">👁</button>
+        </div>
       </div>
       <button class="btn btn-primary" id="reg-btn" onclick="doRegister()">注 册</button>
       <div class="login-err" id="reg-err"></div>
@@ -354,6 +366,16 @@ function logoutLocal(){TOKEN='';ME=null;localStorage.removeItem(TOKEN_KEY);docum
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const ROLE_CN={frontline:'一线',business_owner:'业务负责人',quality_review:'质量复核',client_site:'客户现场',admin:'管理员'};
 
+/* 口令小眼睛：切换明文/密文，同时更新无障碍标签 */
+function togglePwd(inputId,btnId){
+  const inp=document.getElementById(inputId),btn=document.getElementById(btnId);
+  const show=inp.type==='password';
+  inp.type=show?'text':'password';
+  btn.textContent=show?'🙈':'👁';
+  btn.setAttribute('aria-label',show?'隐藏口令':'显示口令');
+  btn.title=show?'隐藏口令':'显示口令';
+  inp.focus();
+}
 /* 登录 / 注册界面切换 */
 function showAuth(which){
   const isReg = which==='register';
