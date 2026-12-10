@@ -189,6 +189,41 @@ def set_active(username, active):
         conn.close()  # 关闭
 
 
+def ensure_demo_accounts():
+    """确保五个角色的演练账号存在（幂等，启动调用，不覆盖已存在账号）。
+
+    入参：无。
+    出参：dict，{"created": [新建的用户名列表]}。
+    失败行为：库不存在时先建表；已存在账号一律不动，绝不重置口令。
+    安全注释：演示账号只用于合成演练，口令来自 config.yaml，角色权限受权限矩阵约束；
+    已存在账号（含用户自助注册的）不被覆盖，避免启动把用户数据冲掉。
+    """
+    r = init_auth_db()  # 幂等建表 + 引导管理员
+    created = []  # 本次新建账号列表
+    # 五个角色各一个演示账号，口令统一取配置，便于课堂体验不同角色权限差异。
+    demo = [  # 角色 -> 演示账号
+        ("frontline", "demo_frontline", "一线演示"),  # 一线：只读+提交变更
+        ("business_owner", "demo_business", "业务负责人演示"),  # 可确认版本
+        ("quality_review", "demo_quality", "质量复核演示"),  # 可叫停
+        ("client_site", "demo_client", "客户现场演示"),  # 只看结果用途
+    ]  # 演示账号结束；admin 已由 init_auth_db 创建
+    hp0 = hash_password(get("auth", "bootstrap_password", "ChangeMe@1105"))  # 统一口令哈希
+    conn = _connect()  # 连接
+    try:  # 逐个确保存在
+        for role, username, display in demo:  # 遍历演示账号
+            if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():  # 已存在
+                continue  # 跳过，绝不覆盖
+            conn.execute(  # 新建演示账号
+                "INSERT INTO users(username,salt,pwd_hash,role,display_name,active,created_at) VALUES(?,?,?,?,?,?,?)",  # SQL
+                (username, hp0["salt"], hp0["hash"], role, display, 1, _now()),  # 参数
+            )  # 插入结束
+            created.append(username)  # 记录新建
+        conn.commit()  # 提交
+        return {"created": created}  # 返回新建列表
+    finally:  # 无论成功失败
+        conn.close()  # 关闭
+
+
 def audit(actor, action, detail):
     """写审计日志（追加，不覆盖）。
 

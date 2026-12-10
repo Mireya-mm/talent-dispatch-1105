@@ -48,6 +48,9 @@
   .login-hint{margin-top:20px;background:#f1f6fb;border:1px solid #d8e6f3;border-radius:9px;padding:12px 14px;font-size:12px;color:#456;}
   .login-hint b{color:var(--navy)}
   .login-err{margin-top:14px;color:var(--err);font-size:13px;min-height:20px}
+  .login-switch{margin-top:12px;font-size:13px;color:#567}
+  .login-switch a{color:var(--accent, #1a6fc4);cursor:pointer;text-decoration:none;font-weight:600}
+  .login-switch a:hover{text-decoration:underline}
 
   /* 主应用 */
   .topbar{height:60px;background:var(--navy);color:#fff;display:flex;align-items:center;padding:0 24px;gap:20px;position:sticky;top:0;z-index:20}
@@ -161,7 +164,7 @@
       </div>
       <div class="brand-foot">基于合成演练资料构建 · 不用于自动录用或派遣决策<br>只读核对 · 不写回 · 不发安排 · 模型零审批权</div>
     </div>
-    <div class="login-form">
+    <div class="login-form" id="login-form">
       <h2>登录工作空间</h2>
       <p class="sub">使用组织分配的账号继续</p>
       <div class="field">
@@ -174,10 +177,30 @@
       </div>
       <button class="btn btn-primary" id="login-btn" onclick="doLogin()">登 录</button>
       <div class="login-err" id="login-err"></div>
+      <div class="login-switch">还没有账号？<a href="javascript:void(0)" onclick="showAuth('register')">立即注册（一线角色）</a></div>
       <div class="login-hint">
-        <b>演练账号</b>：管理员 <span class="mono">admin / ChangeMe@1105</span><br>
-        登录后可在「管理」中创建一线、业务负责人、质量复核等角色账号。<br>
+        <b>演练账号（口令均为 ChangeMe@1105）</b><br>
+        管理员 <span class="mono">admin</span> · 一线 <span class="mono">frontline</span> · 业务负责人 <span class="mono">business</span> · 质量复核 <span class="mono">quality</span> · 客户现场 <span class="mono">client</span><br>
+        也可自助注册一线账号；高权限角色由管理员在「管理」中创建。<br>
         账号与数据均为合成演练样本，不作真实业务基线。
+      </div>
+    </div>
+    <div class="login-form hidden" id="register-form">
+      <h2>注册工作空间</h2>
+      <p class="sub">自助注册为一线角色（只读 + 可提交变更）</p>
+      <div class="field">
+        <label>账号</label>
+        <input id="reg-user" autocomplete="username" placeholder="请输入账号（1-32字）">
+      </div>
+      <div class="field">
+        <label>口令</label>
+        <input id="reg-pass" type="password" autocomplete="new-password" placeholder="请输入口令（1-128字）">
+      </div>
+      <button class="btn btn-primary" id="reg-btn" onclick="doRegister()">注 册</button>
+      <div class="login-err" id="reg-err"></div>
+      <div class="login-switch">已有账号？<a href="javascript:void(0)" onclick="showAuth('login')">返回登录</a></div>
+      <div class="login-hint">
+        自助注册仅开放一线角色。业务负责人（可确认版本）、质量复核（可叫停）、客户现场、管理员等角色需由管理员在「管理」中创建，遵循权限矩阵红线。
       </div>
     </div>
   </div>
@@ -329,6 +352,14 @@ function logoutLocal(){TOKEN='';ME=null;localStorage.removeItem(TOKEN_KEY);docum
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const ROLE_CN={frontline:'一线',business_owner:'业务负责人',quality_review:'质量复核',client_site:'客户现场',admin:'管理员'};
 
+/* 登录 / 注册界面切换 */
+function showAuth(which){
+  const isReg = which==='register';
+  document.getElementById('login-form').classList.toggle('hidden', isReg);
+  document.getElementById('register-form').classList.toggle('hidden', !isReg);
+  document.getElementById('login-err').textContent='';
+  document.getElementById('reg-err').textContent='';
+}
 /* 登录 */
 async function doLogin(){
   const u=document.getElementById('login-user').value.trim();
@@ -339,23 +370,47 @@ async function doLogin(){
   try{
     const r=await api('/v1/auth/login',{method:'POST',body:JSON.stringify({username:u,password:p})});
     if(!r.ok){err.textContent=(r.error&&r.error.msg)||'登录失败';return}
+    if(!r.data||!r.data.token){err.textContent='登录返回异常，请重试';return}
     TOKEN=r.data.token;localStorage.setItem(TOKEN_KEY,TOKEN);
     ME={username:r.data.username,role:r.data.role};
     await enterWorkspace();
+    // 会话若在工作区加载期间失效，明确提示而不是留空白页。
+    if(!ME){err.textContent='登录状态已失效，请重新登录';}
   }catch(e){err.textContent='无法连接服务：'+e.message}
   finally{btn.disabled=false;btn.textContent='登 录'}
+}
+/* 自助注册（固定一线角色） */
+async function doRegister(){
+  const u=document.getElementById('reg-user').value.trim();
+  const p=document.getElementById('reg-pass').value;
+  const err=document.getElementById('reg-err'); err.textContent='';
+  if(!u||!p){err.textContent='请输入账号与口令';return}
+  const btn=document.getElementById('reg-btn');btn.disabled=true;btn.textContent='注册中…';
+  try{
+    const r=await api('/v1/auth/register',{method:'POST',body:JSON.stringify({username:u,password:p})});
+    if(!r.ok){err.textContent=(r.error&&r.error.msg)||'注册失败';return}
+    if(!r.data||!r.data.token){err.textContent='注册返回异常，请重试';return}
+    TOKEN=r.data.token;localStorage.setItem(TOKEN_KEY,TOKEN);
+    ME={username:r.data.username,role:r.data.role};
+    await enterWorkspace();
+    if(!ME){err.textContent='注册后登录状态失效，请返回登录';}
+  }catch(e){err.textContent='无法连接服务：'+e.message}
+  finally{btn.disabled=false;btn.textContent='注 册'}
 }
 function doLogout(){logoutLocal();toast('已退出');}
 
 async function enterWorkspace(){
+  if(!ME){return}
+  const me=ME;  // 快照：api() 遇 403 会调 logoutLocal() 清空全局 ME，后续不能再读全局
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
-  document.getElementById('cur-user').textContent=ME.username;
-  document.getElementById('cur-role').textContent=ROLE_CN[ME.role]||ME.role;
-  document.getElementById('avatar').textContent=(ME.username||'U')[0].toUpperCase();
-  if(ME.role==='admin') document.querySelector('.admin-only').classList.remove('hidden');
+  document.getElementById('cur-user').textContent=me.username;
+  document.getElementById('cur-role').textContent=ROLE_CN[me.role]||me.role;
+  document.getElementById('avatar').textContent=(me.username||'U')[0].toUpperCase();
+  if(me.role==='admin') document.querySelector('.admin-only').classList.remove('hidden');
   await Promise.all([loadStatus(),loadPositions()]);
-  if(ME.role==='admin'){loadUsers();loadPilotCurrent();}
+  if(!ME){return}  // 会话在加载期间失效，已退回登录页，不再继续读角色
+  if(me.role==='admin'){loadUsers();loadPilotCurrent();}
 }
 
 /* 系统状态 */
@@ -563,7 +618,7 @@ function switchPage(page){
 /* 回车登录 */
 document.addEventListener('keydown',function(e){if(e.key==='Enter'&&!document.getElementById('login-view').classList.contains('hidden'))doLogin();});
 /* 若已有 token，尝试恢复会话 */
-if(TOKEN){api('/v1/auth/me').then(function(r){if(r.ok){ME={username:r.data.username,role:r.data.role};enterWorkspace();}else{logoutLocal();}}).catch(function(){logoutLocal();});}
+if(TOKEN){api('/v1/auth/me').then(function(r){if(r.ok&&r.data&&r.data.role){ME={username:r.data.username,role:r.data.role};enterWorkspace();}else{logoutLocal();}}).catch(function(){logoutLocal();});}
 </script>
 </body>
 </html>

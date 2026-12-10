@@ -18,6 +18,11 @@ from app.auth.deps import require  # 权限依赖
 from app.knowledge import store as kb  # 知识库只读查询
 
 
+class RegisterRequest(BaseModel):  # 自助注册请求体
+    username: str  # 用户名
+    password: str  # 口令
+
+
 class LoginRequest(BaseModel):  # 登录请求体
     username: str  # 用户名
     password: str  # 口令
@@ -70,6 +75,29 @@ def login(req: LoginRequest):
     token = issue_token(req.username, r["role"])  # 签发 token
     audit(req.username, "login", "登录成功")  # 记审计
     return ok({"token": token, "role": r["role"], "username": req.username})  # 返回
+
+
+@router.post("/auth/register")  # 自助注册（公开）
+def register(req: RegisterRequest):
+    """自助注册：任何人可注册，固定给最低权限的「一线」角色。
+
+    入参：req(RegisterRequest) 用户名与口令。
+    出参：统一结构；成功 data 含用户名与角色，并直接签发 token。
+    失败行为：用户名已存在/账号口令为空返回 fail；绝不因注册发放高权限角色。
+    """
+    # 安全审查注释：自助注册只能拿权限最低的 frontline（一线只读+可提交变更），
+    # 不接受客户端传入 role——业务负责人/质量复核/客户现场/管理员只能由管理员在管理页创建，
+    # 否则任何人都能注册成审批人，直接击穿权限矩阵红线。
+    u = req.username.strip()  # 去空白
+    # 输入校验注释：用户名与口令非空且长度受限，避免空账号与超长口令滥用。
+    if not u or not req.password or len(u) > 32 or len(req.password) > 128:  # 非法输入
+        return fail("BAD_REQUEST", "账号或口令不合法（账号1-32字，口令1-128字）")  # 拒绝
+    r = create_user(u, req.password, "frontline", u)  # 固定一线角色建号
+    if not r["ok"]:  # 建号失败
+        return fail("BAD_REQUEST", r["reason"])  # 拒绝
+    audit(u, "register", "自助注册为一线角色")  # 记审计
+    token = issue_token(u, "frontline")  # 签发 token，注册后直接可用
+    return ok({"token": token, "role": "frontline", "username": u})  # 返回
 
 
 @router.get("/auth/me")  # 当前用户

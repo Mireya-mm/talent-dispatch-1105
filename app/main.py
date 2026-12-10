@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """FastAPI 应用入口：全局异常兜底 + 挂载路由。"""  # 模块说明
 
+from contextlib import asynccontextmanager  # 启动事件上下文管理
 from fastapi import FastAPI, Request  # FastAPI 主类与请求对象
 from fastapi.exceptions import RequestValidationError  # 参数校验异常
 from fastapi.responses import HTMLResponse  # 首页 HTML 响应
@@ -10,10 +11,28 @@ from app.api.auth_routes import router as auth_router  # 鉴权/管理路由
 from app.core.config import get  # 读取配置
 from app.core.response import fail_response  # 统一失败响应
 from app.auth.deps import AuthError  # 鉴权异常类型
+from app.auth.auth_store import ensure_demo_accounts  # 账号库初始化（幂等，含五角色演示账号）
+
+
+@asynccontextmanager  # 生命周期上下文
+async def lifespan(app: FastAPI):  # 应用生命周期
+    """启动时确保鉴权库存在（幂等）。
+
+    入参：app(FastAPI) 应用实例。
+    出参：无（上下文生成器）。
+    失败行为：初始化异常向上抛，服务启动失败——宁可起不来也不放空账号库。
+    """
+    # 安全审查注释：部署沙箱可能不带 data/auth.db（被忽略规则排除），
+    # 启动时幂等建库并创建引导管理员 + 五角色演示账号，保证线上一定能登录、能体验各角色；
+    # 已存在的账号不动，不覆盖用户注册的数据。
+    ensure_demo_accounts()  # 幂等初始化：建表 + 引导管理员 + 演示账号
+    yield  # 交还控制权给应用运行期
+
 
 app = FastAPI(  # 创建应用实例
     title=get("app", "name"),  # 标题读配置
     version=get("app", "version"),  # 版本读配置
+    lifespan=lifespan,  # 启动时幂等初始化账号库
 )  # 应用实例
 
 app.include_router(api_router)  # 挂载接口路由
