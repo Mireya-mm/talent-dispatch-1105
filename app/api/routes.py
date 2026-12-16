@@ -161,8 +161,11 @@ def check(req: CheckRequest, user: dict = Depends(require("read"))):
     # 人工确认注释：只要闸门判定需人工（本演练几乎总是需人工——正式签认归人），
     # 就落一条待办工单，让「转人工」有处可去。落的是系统自身工作流状态，
     # 不写回业务单据、不给真人发安排；同批次+岗位重复核对会刷新同一工单而非堆单。
+    # 范围校验注释：范围外（试点未锁定/岗位不在清单）的核对不落工单——
+    # 范围外请求本身就不该进入人工队列，落单只会制造噪音待办。
     hr = result.get("human_review") or {}  # 人工判定
-    if hr.get("required"):  # 需转人工
+    in_scope = bool((result.get("scope") or {}).get("in_scope"))  # 范围判定
+    if hr.get("required") and in_scope:  # 需转人工且在试点范围内
         t = task_store.upsert_task(  # 落/刷新待办工单
             req.batch_id,  # 批次
             req.position_code,  # 岗位

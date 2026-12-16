@@ -26,10 +26,33 @@ def list_tasks(user: dict = Depends(require("read"))):
     """列出当前角色可见的待办工单。
 
     入参：user(dict) 当前用户（需 read 权限）。
-    出参：统一结构，data 为角色过滤后的工单列表。
+    出参：统一结构，data 为角色过滤后的工单列表（含 has_update 未读标志）。
     失败行为：未知角色按最严格处理（只看本人提交的），不多看。
     """
     return ok(task_store.list_tasks(user["role"], user["username"]))  # 按角色返回
+
+
+@router.post("/tasks/seen")  # 提交人标记已读（闭环通知）
+def mark_tasks_seen(user: dict = Depends(require("read"))):
+    """提交人查看决策结果后批量标记已读，清除「新回复」提示。
+
+    入参：user(dict) 当前用户（一线看自己的工单，标记只影响本人）。
+    出参：统一结构，data 为标记条数。
+    失败行为：无记录返回 0，不报错。
+    """
+    n = task_store.mark_seen(user["username"])  # 批量标记
+    return ok({"marked": n})  # 返回条数
+
+
+@router.get("/reports/risk")  # 风险日报（聚合统计，只读）
+def risk_report(user: dict = Depends(require("read"))):
+    """风险日报：工单状态分布、近 7 日趋势、版本不一致数、超时未确认清单。
+
+    入参：user(dict) 当前用户（需 read 权限；前端只对管理角色展示入口）。
+    出参：统一结构，data 为聚合统计。
+    失败行为：统计只读聚合，坏数据按缺失降级，不影响整体返回。
+    """
+    return ok(task_store.stats_summary())  # 返回聚合
 
 
 def _decide(task_id, action, note, user, perm_action):

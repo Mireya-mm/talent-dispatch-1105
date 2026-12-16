@@ -10,3 +10,6 @@ venv/
 ~$*
 .idea/
 .vscode/
+
+data/
+uvicorn_test.log

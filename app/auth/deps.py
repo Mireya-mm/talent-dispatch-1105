@@ -57,7 +57,10 @@ def current_user(
     row = get_user(d["username"])  # 查用户
     if row is None or not row["active"]:  # 不存在或停用
         raise AuthError("FORBIDDEN", "账号不可用或已被停用")  # 拒绝
-    return {"username": d["username"], "role": d["role"], "display_name": row["display_name"]}  # 返回用户
+    # 安全审查注释：角色以数据库当前值为准，不信任 token 载荷里的角色字段。
+    # token 签名密钥若泄漏（或曾用公开仓库里的演练密钥），伪造 token 无法借此提权——
+    # 签名只证明「账号名可信」，角色与权限永远以账号库为准。
+    return {"username": d["username"], "role": row["role"], "display_name": row["display_name"]}  # 返回用户
 
 
 def require(action):

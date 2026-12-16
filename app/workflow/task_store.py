@@ -61,7 +61,7 @@ def _now():
 
 
 def init_task_db():
-    """初始化工单库（幂等建表）。
+    """初始化工单库（幂等建表 + 幂等补列）。
 
     入参：无。
     出参：dict，{"created": bool} 是否新建表。
@@ -85,8 +85,12 @@ def init_task_db():
             updated_at TEXT NOT NULL,
             decided_by TEXT NOT NULL DEFAULT '',
             decided_at TEXT NOT NULL DEFAULT '',
-            decision_note TEXT NOT NULL DEFAULT ''
-        )""")  # 工单表
+            decision_note TEXT NOT NULL DEFAULT '',
+            actor_seen_at TEXT NOT NULL DEFAULT ''
+        )""")  # 工单表（actor_seen_at：提交人查看决策结果的已读时间，闭环通知用）
+        cols = [r["name"] for r in cur.execute("PRAGMA table_info(tasks)").fetchall()]  # 现有列
+        if "actor_seen_at" not in cols:  # 旧库补列（幂等迁移）
+            cur.execute("ALTER TABLE tasks ADD COLUMN actor_seen_at TEXT NOT NULL DEFAULT ''")  # 补列
         cur.execute("CREATE INDEX IF NOT EXISTS idx_tasks_batch_pos ON tasks(batch_id,position_code)")  # 自然键索引
         conn.commit()  # 提交
         return {"created": before is None}  # 返回结果
@@ -164,6 +168,8 @@ def _row_to_dict(r):
         "decided_by": r["decided_by"],  # 决策人
         "decided_at": r["decided_at"],  # 决策时间
         "decision_note": r["decision_note"],  # 决策备注
+        "has_update": bool(r["decided_by"]) and not (r["actor_seen_at"] or ""),  # 决策后提交人未读（闭环通知）
+        "actor_seen_at": r["actor_seen_at"] or "",  # 提交人已读时间
     }  # 返回
 
 
@@ -195,6 +201,88 @@ def list_tasks(role, username):
         return [_row_to_dict(r) for r in rows]  # 转字典列表
     finally:  # 无论成功失败
         conn.close()  # 关闭
+
+
+def mark_seen(actor):
+    """提交人查看决策结果后标记已读（只清本人工单的未读标志）。
+
+    入参：actor(str) 提交人用户名。
+    出参：int 标记已读的工单数。
+    失败行为：无记录返回 0，不抛异常。
+    """
+    conn = _connect()  # 连接
+    try:  # 批量标记
+        cur = conn.cursor()  # 游标
+        cur.execute(  # 仅更新本人且有决策结果的工单
+            "UPDATE tasks SET actor_seen_at=? WHERE actor=? AND decided_by<>'' AND actor_seen_at=''",
+            (_now(), actor),  # 已读时间
+        )  # 更新结束
+        conn.commit()  # 提交
+        return cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0  # 返回条数
+    finally:  # 无论成功失败
+        conn.close()  # 关闭
+
+
+def stats_summary():
+    """风险日报统计：状态分布、近 7 日趋势、版本不一致数、超时待办、提交人排行。
+
+    入参：无（全量工单，聚合后返回）。
+    出参：dict，{"total", "by_status", "by_day", "version_inconsistent",
+              "overdue", "overdue_list", "by_actor"}。
+    失败行为：版本结论 JSON 损坏按缺失降级，不拖垮整份报告。
+    """
+    conn = _connect()  # 连接
+    try:  # 聚合查询
+        rows = conn.execute("SELECT * FROM tasks ORDER BY updated_at DESC,id DESC").fetchall()  # 全量
+        tasks = [_row_to_dict(r) for r in rows]  # 转字典
+        by_status = {}  # 状态分布
+        for t in tasks:  # 逐单累计
+            by_status[t["status"]] = by_status.get(t["status"], 0) + 1  # 计数
+        by_day = {}  # 近 7 日每日核对量（按 updated_at 日期）
+        for t in tasks:  # 逐单累计
+            day = (t["updated_at"] or "")[:10]  # 取日期部分
+            if day:  # 有日期
+                by_day[day] = by_day.get(day, 0) + 1  # 计数
+        version_inconsistent = 0  # 版本不一致单数
+        for t in tasks:  # 逐单判定
+            vr = t.get("version_result") or {}  # 版本结论
+            if vr.get("consistent") is False:  # 明确不一致
+                version_inconsistent += 1  # 计数
+        overdue_list = [  # 超时未确认（待处理超过 24 小时）
+            t for t in tasks  # 遍历
+            if t["status"] == "pending" and _hours_since(t["created_at"]) >= 24  # 超时判定
+        ]  # 超时清单
+        by_actor = {}  # 提交人排行（提交次数）
+        for t in tasks:  # 逐单累计
+            by_actor[t["actor"]] = by_actor.get(t["actor"], 0) + 1  # 计数
+        return {  # 返回聚合
+            "total": len(tasks),  # 总单数
+            "by_status": by_status,  # 状态分布
+            "by_day": dict(sorted(by_day.items())[-7:]),  # 近 7 日（按日期升序）
+            "version_inconsistent": version_inconsistent,  # 版本不一致数
+            "overdue": len(overdue_list),  # 超时数
+            "overdue_list": overdue_list[:10],  # 超时明细（最多 10 条）
+            "by_actor": dict(sorted(by_actor.items(), key=lambda kv: -kv[1])[:5]),  # 提交人 Top5
+        }  # 聚合结束
+    finally:  # 无论成功失败
+        conn.close()  # 关闭
+
+
+def _hours_since(ts):
+    """计算距给定时间字符串的小时数（超时提醒用）。
+
+    入参：ts(str) 「YYYY-MM-DD HH:MM:SS」格式时间。
+    出参：float 小时数；解析失败返回 0（不误报超时）。
+    失败行为：空值/坏格式返回 0。
+    """
+    if not ts:  # 空时间
+        return 0.0  # 不计超时
+    try:  # 解析
+        from datetime import datetime as dt  # 局部导入
+        delta = dt.now() - dt.strptime(ts[:19], "%Y-%m-%d %H:%M:%S")  # 时间差
+        return delta.total_seconds() / 3600.0  # 转小时
+    except (ValueError, TypeError):  # 坏格式
+        return 0.0  # 不误报
 
 
 def get_task(task_id):

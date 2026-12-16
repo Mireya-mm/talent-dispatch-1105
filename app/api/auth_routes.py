@@ -8,7 +8,8 @@
 from fastapi import APIRouter, Depends  # 路由器与依赖
 from pydantic import BaseModel  # 请求体模型
 from typing import Optional  # 可选类型
-from app.core.config import get, load_config  # 读配置（锁试点要改内存配置）
+import time  # 登录限速计时
+from app.core.config import get, set as set_config  # 读配置（锁试点写内存配置并落库）
 from app.core.response import ok, fail  # 统一响应
 from app.auth.auth_store import (  # 用户存储
     authenticate, get_user, list_users, create_user, set_active, audit, list_audit,
@@ -16,6 +17,7 @@ from app.auth.auth_store import (  # 用户存储
 from app.auth.security import issue_token  # 签发 token
 from app.auth.deps import require  # 权限依赖
 from app.knowledge import store as kb  # 知识库只读查询
+from app.workflow import config_store  # 试点清单持久化
 
 
 class RegisterRequest(BaseModel):  # 自助注册请求体
@@ -50,6 +52,45 @@ class SearchRequest(BaseModel):  # 检索请求体
 
 router = APIRouter(prefix="/v1", tags=["auth"])  # 路由前缀
 
+# 登录限速：同一账号 15 分钟内最多 5 次失败，超限临时锁定（防在线爆破）。
+# 只存内存，重启即清——演练环境够用，生产应换集中式限流。
+_LOGIN_FAILS = {}  # username -> [失败时间戳, ...]
+_LOGIN_WINDOW = 900  # 窗口 15 分钟
+_LOGIN_MAX_FAILS = 5  # 窗口内最大失败次数
+
+
+def _login_locked(username):
+    """判断账号是否处于登录限速锁定窗口内。
+
+    入参：username(str) 账号名。
+    出参：bool 是否被锁定。
+    失败行为：无（纯内存计算）。
+    """
+    now = time.time()  # 当前秒
+    fails = [t for t in _LOGIN_FAILS.get(username, []) if now - t < _LOGIN_WINDOW]  # 窗口内失败
+    _LOGIN_FAILS[username] = fails  # 顺手清理过期记录
+    return len(fails) >= _LOGIN_MAX_FAILS  # 达到上限即锁定
+
+
+def _login_record_fail(username):
+    """记录一次登录失败（限速依据）。
+
+    入参：username(str) 账号名。
+    出参：无。
+    失败行为：无。
+    """
+    _LOGIN_FAILS.setdefault(username, []).append(time.time())  # 追加时间戳
+
+
+def _login_clear(username):
+    """登录成功后清空该账号的失败记录。
+
+    入参：username(str) 账号名。
+    出参：无。
+    失败行为：无。
+    """
+    _LOGIN_FAILS.pop(username, None)  # 移除
+
 
 def _valid_role(role):
     """校验角色是否在权限矩阵中定义。
@@ -67,11 +108,16 @@ def login(req: LoginRequest):
 
     入参：req(LoginRequest) 用户名与口令。
     出参：统一结构；成功 data 含 token/role/username。
-    失败行为：认证失败返回 fail(E_PERM_DENIED)，不发 token。
+    失败行为：认证失败返回 fail(E_PERM_DENIED)，不发 token；失败过多临时锁定。
     """
+    if _login_locked(req.username):  # 限速命中
+        audit(req.username, "login", "登录尝试过多，临时锁定")  # 记审计
+        return fail("FORBIDDEN", "登录尝试次数过多，请 15 分钟后再试")  # 拒绝
     r = authenticate(req.username, req.password)  # 认证
     if not r["ok"]:  # 失败
+        _login_record_fail(req.username)  # 记一次失败
         return fail("FORBIDDEN", r["reason"])  # 拒绝
+    _login_clear(req.username)  # 成功清空失败记录
     token = issue_token(req.username, r["role"])  # 签发 token
     audit(req.username, "login", "登录成功")  # 记审计
     return ok({"token": token, "role": r["role"], "username": req.username})  # 返回
@@ -168,10 +214,11 @@ def admin_lock_pilot(req: PilotLockRequest, user: dict = Depends(require("lock_p
     """
     if not req.positions:  # 空清单
         return fail("BAD_REQUEST", "试点清单不能为空，空清单代表整批暂停")  # 拒绝
-    cfg = load_config()  # 取配置（内存缓存）
-    cfg["pilot"]["position_list"] = list(dict.fromkeys(req.positions))  # 去重后写入内存配置
-    audit(user["username"], "lock_pilot", f"锁定试点清单：{cfg['pilot']['position_list']}")  # 记审计
-    return ok({"position_list": cfg["pilot"]["position_list"]})  # 返回
+    locked = list(dict.fromkeys(req.positions))  # 去重后的清单
+    set_config("pilot", "position_list", locked)  # 写内存配置（本进程立即生效）
+    saved = config_store.save_pilot_positions(locked)  # 落库持久化（重启不丢）
+    audit(user["username"], "lock_pilot", f"锁定试点清单：{locked}" + ("" if saved else "（落库失败，仅本进程生效）"))  # 记审计
+    return ok({"position_list": locked, "persisted": saved})  # 返回锁定后的清单
 
 
 @router.get("/admin/audit")  # 查审计

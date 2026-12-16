@@ -41,3 +41,18 @@ def get(section, key, default=None):
     """
     cfg = load_config()  # 确保配置已加载
     return cfg.get(section, {}).get(key, default)  # 逐层取值，缺失用默认值
+
+
+def set(section, key, value):
+    """运行时写入一个配置项（只改内存缓存，不回写 config.yaml 文件）。
+
+    入参：section(str) 配置段名；key(str) 键名；value 写入值。
+    出参：无。
+    失败行为：配置未加载时先触发 load_config；段不存在自动创建空段。
+    用途说明：试点清单锁定这类「运行期由管理员决定」的值，锁定时写入内存，
+             同时由调用方落库持久化，服务重启时再从库中恢复（见 workflow/config_store）。
+    """
+    cfg = load_config()  # 确保配置已加载
+    if section not in cfg or not isinstance(cfg.get(section), dict):  # 段缺失或非映射
+        cfg[section] = {}  # 建空段
+    cfg[section][key] = value  # 写入内存缓存

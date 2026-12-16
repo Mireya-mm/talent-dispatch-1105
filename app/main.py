@@ -14,6 +14,8 @@ from app.core.response import fail_response  # 统一失败响应
 from app.auth.deps import AuthError  # 鉴权异常类型
 from app.auth.auth_store import ensure_demo_accounts  # 账号库初始化（幂等，含五角色演示账号）
 from app.workflow.task_store import init_task_db  # 工单库初始化（幂等）
+from app.workflow.config_store import load_pilot_positions  # 试点清单持久化恢复
+from app.core.config import set as set_config  # 运行期写入内存配置
 
 
 @asynccontextmanager  # 生命周期上下文
@@ -29,6 +31,11 @@ async def lifespan(app: FastAPI):  # 应用生命周期
     # 已存在的账号不动，不覆盖用户注册的数据。
     ensure_demo_accounts()  # 幂等初始化：建表 + 引导管理员 + 演示账号
     init_task_db()  # 幂等初始化人工工单库（待办/确认/叫停的工作流状态）
+    # 试点清单持久化：锁定过的清单从库中恢复进内存配置，
+    # 服务重启后不再退回「未锁定（整批暂停）」，业务主流程不因重启断链。
+    saved = load_pilot_positions()  # 读持久化清单
+    if saved:  # 有历史锁定
+        set_config("pilot", "position_list", saved)  # 恢复进内存（config.yaml 仍是初始值）
     yield  # 交还控制权给应用运行期
 
 

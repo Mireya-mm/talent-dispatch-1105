@@ -11,6 +11,7 @@ import hashlib  # 哈希库
 import hmac  # 消息认证码
 import base64  # base64 编解码
 import json  # JSON 编解码
+import os  # 环境变量读取
 import time  # 时间戳
 from app.core.config import get  # 读鉴权配置
 
@@ -37,12 +38,17 @@ def _b64d(text):
 
 
 def _secret():
-    """取签名密钥（演练值，生产必须替换）。
+    """取签名密钥：环境变量 DISPATCH_TOKEN_SECRET 优先，config.yaml 兜底。
 
     入参：无。
     出参：bytes 密钥字节。
     失败行为：无（读配置）。
+    安全说明：仓库里的 config.yaml 是公开的演练值；部署时通过环境变量注入
+             私有密钥即可在不改仓库的前提下替换，旧 token 全部自动失效。
     """
+    env_secret = os.environ.get("DISPATCH_TOKEN_SECRET", "").strip()  # 环境变量优先
+    if env_secret:  # 有注入密钥
+        return env_secret.encode("utf-8")  # 用注入密钥
     return get("auth", "token_secret", "change-me").encode("utf-8")  # 配置密钥转字节
 
 
