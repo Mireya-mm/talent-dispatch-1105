@@ -353,7 +353,7 @@
       <div class="field">
         <label>口令</label>
         <div class="pwd-wrap">
-          <input id="reg-pass" type="password" autocomplete="new-password" placeholder="请输入口令（1-128字）">
+          <input id="reg-pass" type="password" autocomplete="new-password" placeholder="请输入口令（8-128位，含字母与数字）">
           <button type="button" class="eye-btn" id="reg-eye" aria-label="显示口令" title="显示/隐藏口令" onclick="togglePwd('reg-pass','reg-eye')">👁</button>
         </div>
       </div>
@@ -641,6 +641,7 @@ async function doRegister(){
   const p=document.getElementById('reg-pass').value;
   const err=document.getElementById('reg-err'); err.textContent='';
   if(!u||!p){err.textContent='请输入账号与口令';return}
+  if(p.length<8||!/[A-Za-z]/.test(p)||!/\d/.test(p)){err.textContent='口令至少 8 位，且需同时包含字母与数字';return}
   const btn=document.getElementById('reg-btn');btn.disabled=true;btn.textContent='注册中…';
   try{
     const r=await api('/v1/auth/register',{method:'POST',body:JSON.stringify({username:u,password:p})});
@@ -736,7 +737,7 @@ function fillDemo(){
   document.getElementById('f-batch').value='PILOT-1105-01';
   document.getElementById('f-demand').value='需求单版本：demand-v2\n岗位：'+p.position_code+'\n技能条件：普通岗';
   document.getElementById('f-handover').value='交接单版本：handover-v1\n岗位：'+p.position_code+'\n技能条件：普通岗';
-  document.getElementById('f-oral').value='电话里把技能要求改成需要夜班资格，需求单没回写；临时加夜班，白班班次没同步。';
+  document.getElementById('f-oral').value='2026-12-17 电话里把技能要求改成需要夜班资格，需求单没回写；临时加夜班，白班班次没同步，先按电话口头要求执行。';
   document.getElementById('f-link').value=p.link_key||'';
 }
 async function doCheck(){

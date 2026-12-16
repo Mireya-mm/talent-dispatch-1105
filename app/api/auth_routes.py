@@ -135,9 +135,13 @@ def register(req: RegisterRequest):
     # 不接受客户端传入 role——业务负责人/质量复核/客户现场/管理员只能由管理员在管理页创建，
     # 否则任何人都能注册成审批人，直接击穿权限矩阵红线。
     u = req.username.strip()  # 去空白
-    # 输入校验注释：用户名与口令非空且长度受限，避免空账号与超长口令滥用。
-    if not u or not req.password or len(u) > 32 or len(req.password) > 128:  # 非法输入
-        return fail("BAD_REQUEST", "账号或口令不合法（账号1-32字，口令1-128字）")  # 拒绝
+    # 输入校验注释：用户名与口令长度受限，口令至少 8 位且须含字母与数字，
+    # 演练环境也保持基本口令强度，防弱口令被在线猜解。
+    if (not u or not req.password or len(u) > 32 or len(req.password) > 128
+            or len(req.password) < 8
+            or not any(c.isalpha() for c in req.password)
+            or not any(c.isdigit() for c in req.password)):  # 非法输入
+        return fail("BAD_REQUEST", "账号或口令不合法（账号1-32字；口令8-128位且含字母与数字）")  # 拒绝
     r = create_user(u, req.password, "frontline", u)  # 固定一线角色建号
     if not r["ok"]:  # 建号失败
         return fail("BAD_REQUEST", r["reason"])  # 拒绝
