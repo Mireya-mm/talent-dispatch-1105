@@ -308,6 +308,55 @@
     table{display:block;overflow-x:auto}
   }
 </style>
+<style id="theme-fresh">
+  /* ===== 清新配色层：覆写为明亮的青蓝+薄荷绿，降低深色面积，最后加载保证优先级 ===== */
+  :root{
+    --navy:#1e6a8c; --navy2:#2a8fa8; --accent:#2196a6; --accent2:#2bb0b8;
+    --bg:#f4fafb; --card:#ffffff; --line:#dfeaec; --ink:#233b42; --muted:#6b8891;
+    --ok:#12805c; --okbg:#e7f7f0; --warn:#a86a12; --warnbg:#fdf4e6; --err:#c0392b; --errbg:#fdeceb;
+    --shadow:0 1px 3px rgba(33,106,140,.07),0 8px 24px rgba(33,106,140,.06);
+  }
+  /* 登录页：浅色清新渐变背景，替换原来大面积深蓝 */
+  #login-view{
+    background:
+      radial-gradient(1100px 560px at 12% 10%,#dff3f0 0%,transparent 58%),
+      radial-gradient(900px 520px at 88% 88%,#e2f1fb 0%,transparent 55%),
+      #eef7f8;
+  }
+  .login-wrap{box-shadow:0 22px 60px rgba(33,106,140,.14)}
+  .login-brand{background:linear-gradient(150deg,#2aa0a8 0%,#1e7f9c 55%,#1e6a8c 100%);color:#fff}
+  .login-brand::after{border-color:rgba(255,255,255,.16)}
+  .brand-mark .glyph{background:linear-gradient(135deg,#7fd8c8,#2196a6)}
+  .login-brand h1{color:#fff}
+  .login-brand p{color:#dff1f2}
+  .brand-tags span{border-color:rgba(255,255,255,.35);color:#eafaf8}
+  .brand-points li{color:#e6f6f5}
+  .brand-points li i{background:rgba(255,255,255,.2);color:#fff}
+  .brand-foot{color:#c4e6e4}
+  /* 顶部栏：明亮青蓝渐变 */
+  .topbar{background:linear-gradient(90deg,#1e7f9c,#1e6a8c 55%,#2a8fa8);box-shadow:0 2px 14px rgba(30,106,140,.16)}
+  /* 侧栏激活项：青绿渐变 */
+  .nav-item.active{background:linear-gradient(135deg,#2196a6,#1e6a8c);box-shadow:0 4px 12px rgba(33,150,166,.22)}
+  .nav-item:hover{background:#eaf6f6;border-color:#cfe6e6}
+  .nav-item .ico{background:#eaf6f6;color:var(--accent)}
+  .card-head .num{background:linear-gradient(135deg,var(--accent),var(--navy2));box-shadow:0 2px 6px rgba(33,150,166,.28)}
+  /* 按钮与输入框聚焦：薄荷青 */
+  .btn-primary{background:linear-gradient(135deg,var(--accent),var(--navy2))}
+  .btn-primary:hover{background:linear-gradient(135deg,var(--accent2),var(--accent))}
+  .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(33,150,166,.14)}
+  /* 快捷演示按钮：青绿边框 */
+  .quick-btn:hover{border-color:var(--accent);background:#eef8f8}
+  /* 主体背景光晕：薄荷绿 + 浅天蓝 */
+  body{background:
+    radial-gradient(900px 420px at 100% 0%,rgba(33,150,166,.08),transparent 60%),
+    radial-gradient(700px 380px at 0% 100%,rgba(43,176,184,.06),transparent 55%),
+    var(--bg)}
+  /* 徽章里预设的深蓝渐变统一成青色系 */
+  .badge-count{background:linear-gradient(135deg,#2bb0b8,#1e8fa0)}
+  /* 角色首页 hero 横幅：覆盖 ui-v2 的深蓝硬编码，改明亮青蓝 */
+  .hero{background:linear-gradient(120deg,#2196a6,#1e7f9c 55%,#1e6a8c)!important}
+  .hero p{color:#e4f4f4}
+</style>
 <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
 </head>
 <body>
