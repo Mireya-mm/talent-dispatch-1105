@@ -3,6 +3,9 @@ uvicorn>=0.27.0
 pyyaml>=6.0
 httpx>=0.27.0
 # 课程六框架接入（薄适配层，均有异常降级，框架缺失不影响核心链路）
-langchain-core>=0.3.0,<1.0        # LangChain：ChatPromptTemplate 提示词渲染
-langgraph>=0.2.0,<1.0             # LangGraph：三能力 StateGraph 编排
+# 版本下界取安全版：0.3.x/0.6.x 有 PYSEC-2026 系列 CVE，须 >=1.2.22 / >=1.3
+langchain-core>=1.2.22,<2.0       # LangChain：ChatPromptTemplate 提示词渲染
+langgraph>=1.3.0,<2.0             # LangGraph：三能力 StateGraph 编排
+langgraph-checkpoint>=4.0,<5.0    # LangGraph 传递依赖：安全版，避开 checkpoint RCE
+langgraph-sdk>=0.4.0,<1.0        # LangGraph 传递依赖：安全版，避开路径注入
 litellm>=1.40.0,<2.0              # LiteLLM：可选统一模型网关
