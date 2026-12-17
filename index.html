@@ -60,6 +60,18 @@
   .login-switch{margin-top:12px;font-size:13px;color:#567}
   .login-switch a{color:var(--accent, #1a6fc4);cursor:pointer;text-decoration:none;font-weight:600}
   .login-switch a:hover{text-decoration:underline}
+  /* 一键演示：五个演示身份快捷入口 */
+  .quick-demo{margin-top:18px;border-top:1px dashed var(--line);padding-top:14px}
+  .quick-demo-title{font-size:12px;color:var(--navy);font-weight:700;margin-bottom:4px}
+  .quick-demo-sub{font-size:11px;color:#7a8b9a;margin-bottom:10px}
+  .quick-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .quick-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff;cursor:pointer;transition:.15s;font-family:inherit}
+  .quick-btn:hover{border-color:var(--accent);background:#f4f8fc;transform:translateY(-1px)}
+  .quick-btn:disabled{opacity:.55;cursor:not-allowed;transform:none}
+  .quick-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .quick-btn .qb-name{font-size:13px;font-weight:700;color:var(--navy)}
+  .quick-btn .qb-desc{font-size:10.5px;color:#7a8b9a;line-height:1.3}
+  .quick-btn.client-site{grid-column:1 / -1}
 
   /* 主应用 */
   .topbar{height:60px;background:var(--navy);color:#fff;display:flex;align-items:center;padding:0 24px;gap:20px;position:sticky;top:0;z-index:20}
@@ -335,6 +347,17 @@
       </div>
       <button class="btn btn-primary" id="login-btn" onclick="doLogin()">登 录</button>
       <div class="login-err" id="login-err"></div>
+      <div class="quick-demo">
+        <div class="quick-demo-title">一键演示 · 选择身份进入</div>
+        <div class="quick-demo-sub">点击即用对应演练账号登录，直接进入该角色工作台（口令 ChangeMe@1105）</div>
+        <div class="quick-grid">
+          <button type="button" class="quick-btn" onclick="quickLoginAs('admin')" aria-label="以管理员身份演示"><span class="qb-name">◆ 管理员</span><span class="qb-desc">建用户 / 锁清单 / 看审计</span></button>
+          <button type="button" class="quick-btn" onclick="quickLoginAs('frontline')" aria-label="以一线身份演示"><span class="qb-name">◎ 一线</span><span class="qb-desc">提交变更 / 看进度</span></button>
+          <button type="button" class="quick-btn" onclick="quickLoginAs('business')" aria-label="以业务负责人身份演示"><span class="qb-name">▤ 业务负责人</span><span class="qb-desc">确认版本 / 锁试点</span></button>
+          <button type="button" class="quick-btn" onclick="quickLoginAs('quality')" aria-label="以质量复核身份演示"><span class="qb-name">◈ 质量复核</span><span class="qb-desc">证据链 / 叫停</span></button>
+          <button type="button" class="quick-btn client-site" onclick="quickLoginAs('client')" aria-label="以客户现场身份演示"><span class="qb-name">⌕ 客户现场</span><span class="qb-desc">只读结果用途</span></button>
+        </div>
+      </div>
       <div class="login-switch">还没有账号？<a href="javascript:void(0)" onclick="showAuth('register')">立即注册（一线角色）</a></div>
       <div class="login-hint">
         <b>演练账号（口令均为 ChangeMe@1105）</b><br>
@@ -615,6 +638,20 @@ function showAuth(which){
   document.getElementById('register-form').classList.toggle('hidden', !isReg);
   document.getElementById('login-err').textContent='';
   document.getElementById('reg-err').textContent='';
+}
+/* 一键演示登录：填入演示账号与口令后复用正式登录流程，避免两套逻辑分叉。
+   入参：account(演示短名)；出参：无（触发 doLogin 进入对应角色工作台）；失败：按钮恢复可点、错误显示在登录区。 */
+async function quickLoginAs(account){
+  // 演示身份仅在登录页可见时生效，避免工作区残留按钮被误触。
+  const lv=document.getElementById('login-view');
+  if(!lv||lv.classList.contains('hidden'))return;
+  const pwd='ChangeMe@1105';  // 与 config.yaml 演练口令一致，仅用于合成演练环境
+  document.getElementById('login-user').value=account;
+  document.getElementById('login-pass').value=pwd;
+  const btns=document.querySelectorAll('.quick-btn');
+  btns.forEach(b=>b.disabled=true);
+  await doLogin();
+  btns.forEach(b=>b.disabled=false);
 }
 /* 登录 */
 async function doLogin(){
