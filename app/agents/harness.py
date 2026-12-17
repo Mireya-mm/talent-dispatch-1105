@@ -124,16 +124,16 @@ def capability_handover(check_result, scope_result):
     return {"draft": model_data.get("handover_draft"), "human_review": review}  # 通过才给草稿
 
 
-def run_pipeline(batch_id, position_code, demand_doc, handover_doc, oral_text, link_key):
-    """编排三能力跑一次完整核对（主链路入口）。
-
-    入参：同 capability_check，外加批次与岗位。
-    出参：dict，统一业务结果：scope/check/draft/human_review/evidence_ids。
-    失败行为：任何阶段异常被全局异常处理器兜住；本函数只返回结构化结果，不抛业务异常。
-    """
+def _run_pipeline_direct(batch_id, position_code, demand_doc, handover_doc, oral_text, link_key):
+    """原顺序编排（无框架）：scope → check → handover。作为图编排的回落实现。"""
     scope = capability_scope(batch_id, position_code)  # 能力1
     check = capability_check(batch_id, position_code, demand_doc, handover_doc, oral_text, link_key)  # 能力2
     handover = capability_handover(check, scope)  # 能力3
+    return _assemble(batch_id, scope, check, handover)  # 组装结果
+
+
+def _assemble(batch_id, scope, check, handover):
+    """把三能力输出组装为统一业务结果（图编排与顺序编排共用，保证同构）。"""
     # 版本结论来自确定性规则（check["version_result"]），不取模型输出，
     # 即便模型多吐了 version_check 也被这里覆盖——红线：版本结论绝不由模型给。
     return {  # 汇总
@@ -146,6 +146,27 @@ def run_pipeline(batch_id, position_code, demand_doc, handover_doc, oral_text, l
         "human_review": handover["human_review"],  # 人工判定
         "evidence_ids": ["f10", "f11", "f13", "f30", "f42", "f50"],  # 关联证据编号
     }
+
+
+def run_pipeline(batch_id, position_code, demand_doc, handover_doc, oral_text, link_key):
+    """编排三能力跑一次完整核对（主链路入口）。
+
+    LangGraph 接入：默认用 StateGraph 图编排（课程六框架之一），图不可用或异常时
+    自动回落到原顺序实现，保证功能零回退。图节点复用同一批纯函数，红线不变。
+
+    入参：同 capability_check，外加批次与岗位。
+    出参：dict，统一业务结果：scope/check/draft/human_review/evidence_ids。
+    失败行为：任何阶段异常被全局异常处理器兜住；本函数只返回结构化结果，不抛业务异常。
+    """
+    try:  # 优先走 LangGraph 图编排
+        from app.agents.graph_pipeline import run_pipeline_via_graph  # 局部导入
+        return run_pipeline_via_graph(  # 图编排
+            batch_id, position_code, demand_doc, handover_doc, oral_text, link_key  # 参数透传
+        )
+    except Exception:  # 框架缺失/构图异常
+        return _run_pipeline_direct(  # 回落原顺序实现，功能零回退
+            batch_id, position_code, demand_doc, handover_doc, oral_text, link_key  # 参数透传
+        )
 
 
 # ——— 评测层：固定样本回归 ———

@@ -2,3 +2,7 @@ fastapi>=0.110.0
 uvicorn>=0.27.0
 pyyaml>=6.0
 httpx>=0.27.0
+# 课程六框架接入（薄适配层，均有异常降级，框架缺失不影响核心链路）
+langchain-core>=0.3.0,<1.0        # LangChain：ChatPromptTemplate 提示词渲染
+langgraph>=0.2.0,<1.0             # LangGraph：三能力 StateGraph 编排
+litellm>=1.40.0,<2.0              # LiteLLM：可选统一模型网关

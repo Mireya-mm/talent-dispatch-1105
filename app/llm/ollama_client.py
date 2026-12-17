@@ -67,8 +67,8 @@ def probe_model():
                 "reason": f"模型服务离线（{type(e).__name__}），抽取步骤将降级转人工"}
 
 
-def call_model(user_text, system_text=None):
-    """调用本地模型，返回结构化结果或降级标记（不抛异常）。
+def call_model_native(user_text, system_text=None):
+    """原生 Ollama 调用（urllib 标准库），返回结构化结果或降级标记（不抛异常）。
 
     入参：user_text(str) 用户输入；system_text(str) 可选系统提示词。
     出参：dict，{"ok": bool, "data": dict|None, "reason": str}；
@@ -105,3 +105,28 @@ def call_model(user_text, system_text=None):
     except (ValueError, TypeError):  # 坏 JSON
         return {"ok": False, "data": None, "reason": "模型输出不是合法 JSON"}  # 降级
     return {"ok": True, "data": parsed, "reason": "模型输出已解析，待 schema 校验"}  # 返回待校验
+
+
+def call_model(user_text, system_text=None):
+    """模型出口：按配置在原生 Ollama 与 LiteLLM 网关之间分流（接口不变）。
+
+    课程框架接入：LiteLLM 是六框架之一，作为可选统一网关。默认后端 native
+    保持既有行为与线上一致性；配置切到 litellm 时走网关；网关异常自动回落 native，
+    绝不因框架问题中断核对链路。两种后端输出同构，均过 schema、失败均转人工。
+    """
+    backend = get("ollama", "backend", "native")  # 读后端配置，默认 native
+    if backend == "litellm":  # 配置指定 LiteLLM 网关
+        try:  # 网关异常自动回落，不让框架问题打断核对
+            from app.llm.litellm_gateway import call_model_via_litellm  # 局部导入
+            result = call_model_via_litellm(user_text, system_text)  # 网关调用
+            if result["ok"]:  # 网关成功
+                return result  # 直接返回
+            # 网关失败但 reasons 属"输出问题"（空/坏JSON）时不重试原生，
+            # 避免绕过 think/format 约束；仅网关不可用时回落。
+            reason = result.get("reason", "")  # 失败原因
+            if "网关不可用" in reason or "网关调用失败" in reason:  # 基础设施级失败
+                return call_model_native(user_text, system_text)  # 回落原生
+            return result  # 输出级失败，按降级转人工
+        except Exception:  # 任何框架异常
+            return call_model_native(user_text, system_text)  # 回落原生
+    return call_model_native(user_text, system_text)  # 默认：原生调用
