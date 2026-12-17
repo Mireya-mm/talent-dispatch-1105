@@ -20,7 +20,7 @@ ollama:                                       # 本地模型配置
   num_predict: 2048                           # 输出上限，注入 RAG 证据后输出变长，须留够否则 JSON 被截断
   think: false                                # 关键：Qwen3.5 默认思考会吃光 token
   format: "json"                              # 要求结构化输出，便于 schema 校验
-  backend: "native"                           # 模型后端：native(原生Ollama,默认) | litellm(课程框架统一网关)
+  backend: "litellm"                          # 模型后端：litellm(课程框架统一网关,默认) | native(原生Ollama)；网关基础设施故障自动回落原生
 
 guardrails:                                   # 数据红线（硬约束，代码层无写回通道）
   read_only: true                             # 只处理脱敏只读导出
